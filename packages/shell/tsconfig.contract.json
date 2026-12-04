@@ -1,0 +1,9 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"noUnusedLocals": true,
+		"noUnusedParameters": false,
+		"noUncheckedSideEffectImports": false
+	},
+	"files": ["./src/types/global.d.ts"]
+}
