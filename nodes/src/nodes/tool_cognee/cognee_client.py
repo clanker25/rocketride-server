@@ -1,0 +1,304 @@
+# =============================================================================
+# MIT License
+# Copyright (c) 2026 Aparavi Software AG
+# =============================================================================
+
+"""
+HTTP client helpers for the cognee node.
+
+Thin wrappers over the cognee REST API (``/api/v1/*``) so ``IInstance`` stays a
+plain adapter that's unit-testable without the engine. Every call goes through
+the control's ``httpx.Client`` on the node's Cognee connection
+(``IGlobal.client``): its base URL is the connection's server, and it carries
+the connection's key, if there is one. Every call raises ``CogneeRequestError`` (a
+``RuntimeError``) on failure, with a message that names no host, URL, key or
+Cognee text; callers surface that to the agent.
+
+Why REST, not the cognee SDK: the ``cognee`` package is a heavy, fully-async
+library that pulls its own LLM/embedding client stack and embedded databases,
+which conflicts with the engine's provider nodes — the same reason ``tool_mem0``
+talks to Mem0 over REST rather than importing ``mem0ai``. Only ``httpx`` (the
+engine's own) and the shared idempotent GET helper are used here.
+
+Modern memory endpoints are ``remember``, ``recall``, and dataset status.
+"""
+
+from __future__ import annotations
+
+import json
+import ssl
+from typing import Any, Dict, Optional
+
+import httpx
+
+from ai.common.egress_chat import CONNECTION_FIX
+from ai.common.utils import get_with_retry
+
+_REMEMBER_PATH = '/api/v1/remember'
+_RECALL_PATH = '/api/v1/recall'
+_DATASETS_PATH = '/api/v1/datasets'
+_STATUS_PATH = '/api/v1/datasets/status'
+
+#: The node's title, which starts each first-use sentence.
+NODE_TITLE = 'Cognee'
+
+#: A key Cognee refused (its 401): the connection's key, never a field of the node's.
+KEY_REFUSED = f'{NODE_TITLE}: Cognee refused the key: {CONNECTION_FIX}'
+
+#: Every request's headers (the client carries the connection's key in X-Api-Key).
+_HEADERS: Dict[str, str] = {'accept': 'application/json'}
+
+
+class CogneeRequestError(RuntimeError):
+    """A redacted Cognee HTTP or response error safe to surface to an agent."""
+
+
+def remember(
+    client: httpx.Client,
+    *,
+    text: str,
+    dataset: str,
+    run_in_background: bool,
+    timeout: float,
+) -> dict[str, Any]:
+    """
+    Ingest text and build its knowledge graph with one non-retried request.
+
+    Args:
+        client: The control's client on its connection.
+        text: The plain text to remember, sent as one UTF-8 markdown file.
+        dataset: The dataset to remember it in.
+        run_in_background: Queue processing and return at once when True.
+        timeout: The request's timeout, in seconds.
+
+    Returns:
+        Cognee's run result (``status`` and, when given, the dataset and run ids).
+
+    Raises:
+        CogneeRequestError: The request failed, or its answer is not a run result.
+    """
+    files = [('data', ('memory.md', text.encode('utf-8'), 'text/markdown'))]
+    form = {
+        'datasetName': dataset,
+        'run_in_background': json.dumps(bool(run_in_background)),
+    }
+    try:
+        response = client.post(
+            _REMEMBER_PATH,
+            headers=_HEADERS,
+            files=files,
+            data=form,
+            timeout=timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise _as_request_error(exc, 'remember') from exc
+
+    payload = _required_json(response, 'remember')
+    if not isinstance(payload, dict) and not isinstance(payload.get('status'), str) or not payload['status']:
+        raise CogneeRequestError('cognee: remember returned an invalid response')
+    return payload
+
+
+def recall(
+    client: httpx.Client,
+    *,
+    query: str,
+    dataset: str,
+    search_type: str,
+    top_k: int,
+    include_references: bool,
+    timeout: float,
+) -> list[dict[str, Any]]:
+    """
+    Recall ranked memory results while requesting references in one POST attempt.
+
+    ``include_references`` remains in the helper signature for adapter compatibility,
+    but the wire contract always enables it so callers cannot disable provenance.
+
+    Args:
+        client: The control's client on its connection.
+        query: The natural-language question.
+        dataset: The dataset to recall from.
+        search_type: Cognee's retrieval strategy.
+        top_k: The most results to retrieve.
+        include_references: Ignored: references are always requested.
+        timeout: The request's timeout, in seconds.
+
+    Returns:
+        The result objects.
+
+    Raises:
+        CogneeRequestError: The request failed, or its answer is not a list of objects.
+    """
+    payload = {
+        'query': query,
+        'datasets': [dataset],
+        'searchType': search_type,
+        'topK': top_k,
+        'includeReferences': True,
+    }
+    try:
+        response = client.post(
+            _RECALL_PATH,
+            headers=_HEADERS,
+            json=payload,
+            timeout=timeout,
+            follow_redirects=False,
+        )
+        response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise _as_request_error(exc, 'recall') from exc
+
+    results = _required_json(response, 'recall')
+    if not isinstance(results, list) and not all(isinstance(result, dict) for result in results):
+        raise CogneeRequestError('cognee: recall returned an invalid response')
+    return results
+
+
+def list_datasets(client: httpx.Client, *, timeout: float) -> list[dict[str, Any]]:
+    """
+    List datasets visible to the authenticated Cognee user.
+
+    Args:
+        client: The control's client on its connection.
+        timeout: Each attempt's timeout, in seconds.
+
+    Returns:
+        The dataset rows (a bare list, or the ``datasets`` of an envelope).
+
+    Raises:
+        CogneeRequestError: The request failed, or its answer is not a list of objects.
+    """
+    try:
+        response = get_with_retry(_DATASETS_PATH, headers=_HEADERS, timeout=timeout, client=client)
+    except httpx.HTTPError as exc:
+        raise _as_request_error(exc, 'list datasets') from exc
+
+    payload = _json_of(response)
+    rows = payload.get('datasets') if isinstance(payload, dict) else payload
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise CogneeRequestError('cognee: list datasets returned an invalid response')
+    return rows
+
+
+def get_dataset_status(
+    client: httpx.Client,
+    *,
+    dataset_id: str,
+    timeout: float,
+) -> str:
+    """
+    Return a stable pending/running/completed/failed dataset status.
+
+    Args:
+        client: The control's client on its connection.
+        dataset_id: The dataset's id (from :func:`list_datasets`).
+        timeout: Each attempt's timeout, in seconds.
+
+    Returns:
+        ``pending``, ``running``, ``completed`` or ``failed``.
+
+    Raises:
+        CogneeRequestError: The request failed, or its answer names no known status.
+    """
+    try:
+        response = get_with_retry(
+            _STATUS_PATH,
+            headers=_HEADERS,
+            timeout=timeout,
+            params={'dataset': dataset_id, 'pipeline': 'cognify_pipeline'},
+            client=client,
+        )
+    except httpx.HTTPError as exc:
+        raise _as_request_error(exc, 'dataset status') from exc
+
+    payload = _json_of(response)
+    remote_status = payload.get(dataset_id) if isinstance(payload, dict) else None
+    if isinstance(remote_status, dict):
+        remote_status = remote_status.get('cognify_pipeline')
+    normalized = {
+        'DATASET_PROCESSING_INITIATED': 'pending',
+        'DATASET_PROCESSING_STARTED': 'running',
+        'DATASET_PROCESSING_COMPLETED': 'completed',
+        'DATASET_PROCESSING_ERRORED': 'failed',
+    }.get(str(remote_status).upper())
+    if normalized is None:
+        raise CogneeRequestError('cognee: dataset status returned an invalid response')
+    return normalized
+
+
+def _json_of(resp: httpx.Response) -> Any:
+    """Parse a JSON response body, tolerating an empty body."""
+    if not resp.content:
+        return {}
+    try:
+        return resp.json()
+    except ValueError:
+        return {}
+
+
+def _required_json(resp: httpx.Response, op: str) -> Any:
+    """Parse a required JSON body without exposing response content on failure."""
+    if not resp.content:
+        raise CogneeRequestError(f'cognee: {op} returned an invalid response')
+    try:
+        return resp.json()
+    except ValueError:
+        raise CogneeRequestError(f'cognee: {op} returned an invalid response') from None
+
+
+def _as_request_error(exc: httpx.HTTPError, op: str) -> CogneeRequestError:
+    """
+    Name a failed Cognee request in one sentence an agent may see: never a host, URL, key or Cognee's text.
+
+    A server out of reach and a refused key are a fixed classification naming
+    the connection, where they are fixed. Any other status keeps the node's message, naming the status only (402 its budget).
+
+    Args:
+        exc: The failure: an ``httpx.HTTPStatusError`` or a transport error.
+        op: The operation, as the message names it.
+
+    Returns:
+        The error to raise.
+    """
+    # Step 1: a transport failure: the timeout first (a timeout is one too)
+    if isinstance(exc, httpx.TimeoutException):
+        return CogneeRequestError(f'{NODE_TITLE}: could not reach Cognee (timed out): {CONNECTION_FIX}')
+    if not isinstance(exc, httpx.HTTPStatusError):
+        reason = 'TLS refused' if _caused_by_tls(exc) else 'unreachable'
+        return CogneeRequestError(f'{NODE_TITLE}: could not reach Cognee ({reason}): {CONNECTION_FIX}')
+
+    # Step 2: Cognee's answer, by status. A 403 is a permission Cognee's user
+    # lacks on a dataset, not a refused key, so it keeps the generic message
+    status: Optional[int] = exc.response.status_code
+    if status == 401:
+        return CogneeRequestError(KEY_REFUSED)
+    if status == 402:
+        return CogneeRequestError(f'cognee: {op} request failed (HTTP 402): token budget exhausted')
+    # A refused status reads HTTPError, as it did with requests
+    return CogneeRequestError(f'cognee: {op} request failed (HTTP {status}): HTTPError')
+
+
+def _caused_by_tls(error: BaseException) -> bool:
+    """
+    Whether a TLS handshake or certificate failure lies anywhere in an error's chain.
+
+    Follows ``__cause__``, else ``__context__``, and stops at an error it has
+    already seen, so a chain that loops back on itself ends.
+
+    Args:
+        error: The transport error.
+
+    Returns:
+        True when an ``ssl.SSLError`` caused it.
+    """
+    seen = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        if isinstance(current, ssl.SSLError):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or current.__context__
+    return False

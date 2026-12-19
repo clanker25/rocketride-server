@@ -1,0 +1,32 @@
+{
+	"components": [
+		{
+			"id": "chat_1",
+			"provider": "rocketride.chat",
+			"config": { "hideForm": true, "mode": "Source", "type": "rocketride.chat" },
+			"ui": { "position": { "x": 20, "y": 200 }, "measured": { "width": 150, "height": 66 }, "nodeType": "default", "formDataValid": true }
+		},
+		{
+			"id": "tool_n8n_1",
+			"provider": "rocketride.tool_n8n",
+			"config": {
+				"authMode": "connection",
+				"workflow": "rr-callback",
+				"mode": "sync"
+			},
+			"input": [{ "lane": "questions", "from": "chat_1" }],
+			"ui": { "position": { "x": 260, "y": 200 }, "measured": { "width": 150, "height": 66 }, "nodeType": "default", "formDataValid": true }
+		},
+		{
+			"id": "response_text_1",
+			"provider": "rocketride.response_text",
+			"config": { "laneName": "text" },
+			"input": [{ "lane": "text", "from": "tool_n8n_1" }],
+			"ui": { "position": { "x": 480, "y": 200 }, "measured": { "width": 150, "height": 66 }, "nodeType": "default", "formDataValid": true }
+		}
+	],
+	"project_id": "a1f0c0de-0003-4a03-8b03-0123456789ad",
+	"viewport": { "x": 0, "y": 0, "zoom": 1 },
+	"schema": 2,
+	"version": 1
+}

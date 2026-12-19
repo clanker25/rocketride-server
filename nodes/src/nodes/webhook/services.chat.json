@@ -1,0 +1,90 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Chat",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.chat://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["source", "chat"],
+	//
+	// Required for a source:
+	//		How work reaches this source: "request" (every unit of work
+	//		arrives as a caller's request), "listener" (it listens on an
+	//		outside channel for as long as it runs) or "scan" (it reads a
+	//		store on its own). A source that declares none is a "scan".
+	//
+	"sourceKind": "request",
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["noinclude"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "endpoint",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.webhook",
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "Chat",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": [
+		"A user interface component that provides a web-based chat experience. It ",
+		"creates its own HTTP endpoint, configured by host and port, to serve a simple ",
+		"chat UI. Users can interact with the interface to submit questions, which ",
+		"are routed through the attached pipeline for processing. Designed for easy ",
+		"integration, it enables the addition of conversational capabilities to any ",
+		"pipeline workflow."
+	],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "chat.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/webhook/chat",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"_source": ["questions"]
+	},
+	//
+	// Required:
+	//		Defines the fields shown in the node's config panel, in order
+	//
+	"properties": [
+		"hideForm",
+		"type",
+		"source.mode"
+	]
+}

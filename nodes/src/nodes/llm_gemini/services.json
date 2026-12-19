@@ -1,0 +1,339 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Gemini",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.llm_gemini://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["llm"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	//		and is optional for most node
+	//
+	"path": "nodes.llm_gemini",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "llm",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["A component that connects to Gemini models for advanced natural language ", "processing. It supports tasks such as text generation, summarization, question ", "answering, and chat-based interactions. With access to state-of-the-art language ", "models like Gemini-3.1-pro with 1M token context window, this component enables ", "high-quality, context-aware responses and creative text generation. Configurable ", "with API keys and deployment options, it allows seamless integration into AI-driven ", "workflows with scalable performance."],
+	//
+	// Optional:
+	//		The icon is the icon to display in the UI for this node
+	//
+	"icon": "gemini.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/llm_gemini",
+	//
+	// Optional:
+	//		Rendering hints to the UI which indicate which fields of
+	//		the configuration should be used to display information
+	//
+	"tile": ["Model: ${parameters.llm_gemini.model}"],
+	//
+	// Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector (one branch per
+	//		model, the branch value is the model id); each branch pins its context
+	//		window and capabilities as constants, and the leaves every model shares
+	//		(the generation settings) sit at the root and are stored flat.
+	//		The "custom" branch takes a model id the catalog does not list.
+	//
+	"propertyDefinitions": {
+		"llm_gemini.apikey": {
+			"base": "llm.cloud.apikey",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"required": true
+		},
+		"llm_gemini.customModel": {
+			"param": true,
+			"tool": true,
+			"type": "string",
+			"title": "Model id",
+			"description": "Model id exactly as the provider names it",
+			"required": true
+		},
+		"llm_gemini.custom.modelTotalTokens": {
+			"param": true,
+			"tool": false,
+			"type": "number",
+			"title": "Total Tokens",
+			"description": "Maximum number of input + output tokens",
+			"minimum": 0,
+			"default": 1114112
+		},
+		"llm_gemini.custom.modelOutputTokens": {
+			"param": false,
+			"tool": false,
+			"type": "integer",
+			"title": "Output Tokens",
+			"description": "Maximum number of output tokens",
+			"minimum": 1024,
+			"default": 65536
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "model",
+			"param": false,
+			"tool": true,
+			"type": "string",
+			"title": "Model",
+			"description": "Gemini LLM model",
+			"default": "models/gemini-3.1-pro-preview",
+			"enum": {
+				"models/gemini-3.1-pro-preview": {
+					"title": "Gemini 3.1 Pro",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2097152 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.1-flash-image-preview": {
+					"title": "Gemini 3.1 Flash Image Preview",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 58982 }
+					]
+				},
+				"models/gemini-3.1-flash-lite-preview": {
+					"title": "Gemini 3.1 Flash Lite",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 }
+					]
+				},
+				"models/gemini-3-flash-preview": {
+					"title": "Gemini 3 Flash Preview",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2097152 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 }
+					]
+				},
+				"models/gemini-3-pro-image-preview": {
+					"title": "Gemini 3 Pro Image Preview",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 65536 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 }
+					]
+				},
+				"models/gemini-2.5-pro": {
+					"title": "Gemini 2.5 Pro (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-2.5-flash": {
+					"title": "Gemini 2.5 Flash (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65535 }
+					]
+				},
+				"models/gemini-2.5-flash-lite": {
+					"title": "Gemini 2.5 Flash Lite (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2097152 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65535 }
+					]
+				},
+				"models/gemini-2.5-flash-image": {
+					"title": "Gemini 2.5 Flash Image",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 32768 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 }
+					]
+				},
+				"models/gemini-3-pro-preview": {
+					"title": "Gemini 3 Pro Preview (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3-pro-image": {
+					"title": "Gemini 3 Pro Image (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 }
+					]
+				},
+				"models/gemini-2.0-flash": {
+					"title": "Gemini 2.0 Flash (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65535 }
+					]
+				},
+				"models/gemini-2.0-flash-lite": {
+					"title": "Gemini 2.0 Flash Lite (deprecated)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2097152 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.1-pro-preview-customtools": {
+					"title": "Google: Gemini 3.1 Pro Preview Custom Tools",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-flash-latest": {
+					"title": "Google Gemini Flash Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-pro-latest": {
+					"title": "Google Gemini Pro Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2097152 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.1-flash-image": {
+					"title": "Google: Nano Banana 2 (Gemini 3.1 Flash Image)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 }
+					]
+				},
+				"models/gemini-3.1-flash-lite": {
+					"title": "Google: Gemini 3.1 Flash Lite",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2097152 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.1-flash-lite-image": {
+					"title": "Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 65536 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 58982 }
+					]
+				},
+				"models/gemini-3.5-flash": {
+					"title": "Google: Gemini 3.5 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.5-flash-lite": {
+					"title": "Google: Gemini 3.5 Flash Lite",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 }
+					]
+				},
+				"models/gemini-3.6-flash": {
+					"title": "Google: Gemini 3.6 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.7-flash": {
+					"title": "Google: Gemini 3.7 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"models/gemini-3.8-flash": {
+					"title": "Google: Gemini 3.8 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 }
+					]
+				},
+				"custom": {
+					"title": "Custom model",
+					"properties": ["llm_gemini.customModel", "llm_gemini.custom.modelTotalTokens", "llm_gemini.custom.modelOutputTokens"]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//		The field of this node's Gemini connection: its API key, the node's
+	//		own field defined above on the shared LLM API key definition. The
+	//		node reads it with self.server.credentials('gemini') when the
+	//		pipeline starts.
+	//
+	"credentials": {
+		"type": "gemini",
+		"label": "Google Gemini",
+		"description": "The Gemini API, with an API key.",
+		"properties": ["llm_gemini.apikey"]
+	},
+	//
+	// Optional:
+	//		Test configuration for automated node testing. "profiles" lists
+	//		values of the "model" selector; the framework writes the selected one
+	//		at "model". "connection" is the connection the test adds to the
+	//		keyring and chooses for the node: its secret fields, as
+	//		rrext_credentials create takes them (${NAME} reads the environment).
+	//
+	"test": {
+		"profiles": ["models/gemini-2.5-flash"],
+		// A dummy key: the mocked SDK sends nothing
+		"connection": { "secretFields": { "apikey": "AIza-mock-placeholder-for-tests" } }, // gitleaks:allow
+		"outputs": ["answers"],
+		"cases": [
+			{
+				"name": "LLM returns mock response",
+				"text": "What is 2+2?",
+				"expect": {
+					"answers": { "contains": "Mock LLM response" }
+				}
+			}
+		]
+	}
+}

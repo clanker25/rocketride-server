@@ -1,0 +1,106 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Tools",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.tools://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["source", "tools"],
+	//
+	// Required for a source:
+	//		How work reaches this source: "request" (every unit of work
+	//		arrives as a caller's request), "listener" (it listens on an
+	//		outside channel for as long as it runs) or "scan" (it reads a
+	//		store on its own). A source that declares none is a "scan".
+	//
+	"sourceKind": "request",
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine. "invoke" lets tool nodes attach via control-plane
+	//		connections (classType "tool"), exactly as they attach to agents.
+	//
+	"capabilities": ["invoke", "noinclude"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "endpoint",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.webhook",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "Tools",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A source component that transfers no data: it exists to host tool nodes. ", "Connect tools to it via the tool invoke channel and call them directly from ", "a client with client.tool() - no agent, no LLM, no data lanes. Ideal for ", "pipelines whose whole purpose is exposing capabilities (file storage, vector ", "store management, integrations) to an application."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "webhook.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/webhook/tools",
+	//
+	//  Optional:
+	//      Rendering hints to the UI which indicate which fields of
+	//      the configuration should be used to display information
+	"tile": [],
+	//
+	//	Optional:
+	//		Invoke channels this component consumes - tool nodes connect
+	//		here exactly as they connect to an agent.
+	//
+	"invoke": {
+		"tool": {
+			"description": "Tools hosted by this endpoint (via control-plane invoke)",
+			"min": 0
+		}
+	},
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces. A tools endpoint produces nothing -
+	//		it is a pure invoke host.
+	//
+	"lanes": {
+		"_source": []
+	},
+	//
+	// Required:
+	//		Defines the fields shown in the node's config panel, in order. The empty
+	//		`parameters` group is what the endpoint reads (serviceConfig['parameters']).
+	//
+	"properties": [
+		"hideForm",
+		"type",
+		"source.mode",
+		{
+			"name": "parameters",
+			"properties": []
+		}
+	]
+}

@@ -1,0 +1,521 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Qwen",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.llm_qwen://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["llm"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	//		and is optional for most node
+	//
+	"path": "nodes.llm_qwen",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "llm",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["A component that connects to Alibaba Cloud's Qwen large language models via the ", "DashScope API. It supports tasks such as text generation, summarization, question ", "answering, and chat-based interactions. With access to models like Qwen Max, Qwen Plus ", "and Qwen Flash, this component enables high-quality, context-aware responses. Configurable ", "with API keys, it allows seamless integration into AI-driven workflows with scalable ", "performance."],
+	//
+	// Optional:
+	//		The icon is the icon to display in the UI for this node
+	//
+	"icon": "qwen.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/llm_qwen",
+	//
+	// Optional:
+	//		Rendering hints to the UI which indicate which fields of
+	//		the configuration should be used to display information
+	//
+	"tile": ["Model: ${parameters.llm_qwen.model}"],
+	//
+	// Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector (one branch per
+	//		model, the branch value is the model id); each branch pins its context
+	//		window and capabilities as constants. The "custom" branch takes a
+	//		model id the catalog does not list. The key and the region's host are
+	//		the connection's (see "credentials"), not the node's.
+	//
+	"propertyDefinitions": {
+		"llm_qwen.url": {
+			"type": "string",
+			"title": "URL",
+			"description": "The DashScope region's host, such as https://dashscope-intl.aliyuncs.com; the node adds /compatible-mode/v1.",
+			"format": "url",
+			"required": true
+		},
+		"llm_qwen.apikey": {
+			"base": "llm.cloud.apikey",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"required": true
+		},
+		"llm_qwen.customModel": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Model id",
+			"description": "Model id exactly as the provider names it",
+			"required": true
+		},
+		"llm_qwen.custom.modelTotalTokens": {
+			"param": true,
+			"tool": true,
+			"type": "number",
+			"title": "Tokens",
+			"description": "Total context length of the model in tokens",
+			"minimum": 0,
+			"default": 262144
+		},
+		"llm_qwen.custom.modelOutputTokens": {
+			"param": false,
+			"tool": true,
+			"type": "integer",
+			"title": "Output Tokens",
+			"description": "Most tokens the model may write in one reply (at least 1,024). Leave it empty to keep the node's default. Reasoning models count their thinking against this limit: set it well above the reply you expect, or they can spend it all thinking and return nothing. It cannot exceed Tokens; a larger value is lowered to it.",
+			"minimum": 2048,
+			"default": 4096
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "model",
+			"param": false,
+			"tool": false,
+			"type": "string",
+			"title": "Model",
+			"description": "Qwen AI model selection",
+			"default": "qwen-flash",
+			"enum": {
+				"qwen3.7-max": {
+					"title": "Qwen3.7 Max",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.7-plus": {
+					"title": "Qwen3.7 Plus",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.6-flash": {
+					"title": "Qwen3.6 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen-max": {
+					"title": "Qwen Max (latest)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 32768 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 8192 }
+					]
+				},
+				"qwen-plus": {
+					"title": "Qwen Plus (latest)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen-flash": {
+					"title": "Qwen Flash (latest)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 }
+					]
+				},
+				"qwen-turbo": {
+					"title": "Qwen Turbo (latest)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 8192 }
+					]
+				},
+				"qwen-plus-2025-07-28": {
+					"title": "Qwen Plus 0728",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-14b": {
+					"title": "Qwen: Qwen3 14B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 16384 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-235b-a22b": {
+					"title": "Qwen: Qwen3 235B A22B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 8192 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3-235b-a22b-2507": {
+					"title": "Qwen: Qwen3 235B A22B Instruct 2507",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 16384 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-235b-a22b-thinking-2507": {
+					"title": "Qwen: Qwen3 235B A22B Thinking 2507",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 117964 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3-30b-a3b": {
+					"title": "Qwen: Qwen3 30B A3B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 16384 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-30b-a3b-instruct-2507": {
+					"title": "Qwen: Qwen3 30B A3B Instruct 2507",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32000 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3-30b-a3b-thinking-2507": {
+					"title": "Qwen: Qwen3 30B A3B Thinking 2507",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 81920 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-32b": {
+					"title": "Qwen: Qwen3 32B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3.5-122b-a10b": {
+					"title": "Qwen: Qwen3.5-122B-A10B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 81930 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3.5-27b": {
+					"title": "Qwen: Qwen3.5-27B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.5-35b-a3b": {
+					"title": "Qwen: Qwen3.5-35B-A3B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 16384 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.5-397b-a17b": {
+					"title": "Qwen: Qwen3.5 397B A17B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.5-9b": {
+					"title": "Qwen: Qwen3.5-9B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 524288 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 235929 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.5-flash-02-23": {
+					"title": "Qwen: Qwen3.5-Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.5-plus-02-15": {
+					"title": "Qwen: Qwen3.5 Plus 2026-02-15",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.5-plus-20260420": {
+					"title": "Qwen: Qwen3.5 Plus 2026-04-20",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.6-27b": {
+					"title": "Qwen: Qwen3.6 27B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.6-35b-a3b": {
+					"title": "Qwen: Qwen3.6 35B A3B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 235929 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.6-max-preview": {
+					"title": "Qwen: Qwen3.6 Max Preview",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.6-plus": {
+					"title": "Qwen: Qwen3.6 Plus",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3.7-flash": {
+					"title": "Qwen: Qwen3.7 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.8-2.4t-a95b": {
+					"title": "Qwen: Qwen3.8 2.4T A95B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.8-27b": {
+					"title": "Qwen: Qwen3.8 27B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.8-flash": {
+					"title": "Qwen: Qwen3.8 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3.8-max-0902": {
+					"title": "Qwen: Qwen3.8 Max (0902)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-8b": {
+					"title": "Qwen: Qwen3 8B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3-coder": {
+					"title": "Qwen: Qwen3 Coder 480B A35B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-coder-30b-a3b-instruct": {
+					"title": "Qwen: Qwen3 Coder 30B A3B Instruct",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 235929 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3-coder-flash": {
+					"title": "Qwen: Qwen3 Coder Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"qwen3-coder-next": {
+					"title": "Qwen: Qwen3 Coder Next",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 235929 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-coder-plus": {
+					"title": "Qwen: Qwen3 Coder Plus",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-max": {
+					"title": "Qwen: Qwen3 Max",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-max-thinking": {
+					"title": "Qwen: Qwen3 Max Thinking",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-next-80b-a3b-instruct": {
+					"title": "Qwen: Qwen3 Next 80B A3B Instruct",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 235929 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"qwen3-next-80b-a3b-thinking": {
+					"title": "Qwen: Qwen3 Next 80B A3B Thinking",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 262144 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 235929 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"custom": {
+					"title": "Custom model",
+					"properties": ["llm_qwen.customModel", "llm_qwen.custom.modelTotalTokens", "llm_qwen.custom.modelOutputTokens"]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//		The fields of this node's DashScope connection: the URL of the
+	//		region that issued its key (such as
+	//		https://dashscope-intl.aliyuncs.com) and the API key. They are this
+	//		node's own fields, defined above; the API key is written on the
+	//		shared LLM API key definition. The node reads them with
+	//		self.server.credentials('dashscope') when the pipeline starts.
+	//
+	"credentials": {
+		"type": "dashscope",
+		"label": "Alibaba DashScope",
+		"description": "The DashScope (Qwen) API of one region, with an API key.",
+		"properties": ["llm_qwen.url", "llm_qwen.apikey"]
+	},
+	//
+	// Optional:
+	//		Test configuration for automated node testing. "profiles" lists
+	//		values of the "model" selector; the framework writes the selected one
+	//		at "model". "connection" is the connection the test adds to the
+	//		keyring and chooses for the node: its fields and secret fields, as
+	//		rrext_credentials create takes them.
+	//
+	"test": {
+		"profiles": ["qwen-flash"],
+		// A dummy key: the mocked SDK sends nothing
+		"connection": { "fields": { "url": "https://dashscope-us.aliyuncs.com" }, "secretFields": { "apikey": "sk-mock-placeholder-for-tests" } }, // gitleaks:allow
+		"outputs": ["answers"],
+		"cases": [
+			{
+				"name": "LLM returns mock response",
+				"text": "What is 2+2?",
+				"expect": {
+					"answers": { "contains": "Mock LLM response" }
+				}
+			}
+		]
+	}
+}

@@ -1,0 +1,200 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "General Text",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.preprocessor_langchain://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["preprocessor"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": [],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.preprocessor_langchain",
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "Preprocessor",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A preprocessing component that segments large bodies of text into intelligently sized ", "chunks for downstream processing. It recursively splits content based on a hierarchy ", "of separators (such as paragraphs, sentences, or words) preserving context while ensuring ", "each chunk meets token or length constraints. This enables efficient handling of lengthy ", "documents in workflows like embedding, retrieval, or LLM-based generation. Ideal for ", "preparing content for language models where context length and coherence are critical."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "preprocessor-text.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/preprocessor_langchain",
+	//
+	//
+	//  Optional:
+	//      Rendering hints to the UI which indicate which fields of
+	//      the configuration should be used to display information
+	"tile": ["Splitter: ${parameters.preprocessor_langchain.splitter}"],
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"table": ["documents"],
+		"text": ["documents"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The splitter class is the selector; a
+	//		splitter's own options (separators, the spaCy model) live on its
+	//		branch, and the size settings are referenced by every branch, so
+	//		they are shared and stored flat.
+	//
+	"propertyDefinitions": {
+		"langchain.splitter.mode": {
+			"param": true,
+			"type": "string",
+			"title": "Split by",
+			"description": "Measure chunks in characters or in estimated tokens",
+			"default": "strlen",
+			"enum": [
+				["strlen", "String length"],
+				["tokens", "Estimated tokens"]
+			]
+		},
+		"langchain.splitter.strlen": {
+			"param": true,
+			"type": "integer",
+			"title": "String length",
+			"description": "Chunk size in characters, used when splitting by string length",
+			"default": 512,
+			"minimum": 1
+		},
+		"langchain.splitter.tokens": {
+			"param": true,
+			"type": "integer",
+			"title": "Number of tokens",
+			"description": "Chunk size in estimated tokens, used when splitting by tokens",
+			"default": 512,
+			"minimum": 1
+		},
+		"langchain.splitter.separators": {
+			"param": true,
+			"type": "string",
+			"title": "Split separators",
+			"description": "Quoted, comma-separated list of separators tried in order; empty keeps LangChain's defaults",
+			"default": "'\\n\\n', '\\n', ' ', ''"
+		},
+		"langchain.splitter.separator": {
+			"param": false,
+			"type": "string",
+			"title": "Split separator",
+			"description": "One quoted separator; empty keeps LangChain's default",
+			"default": "\"\\n\""
+		},
+		"langchain.splitter.model": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Model",
+			"default": "en_core_web_sm",
+			"enum": [
+				["en_core_web_sm", "English: Small, Basic NLP (POS tagging, NER, Parsing)"],
+				["en_core_web_md", "English: Medium, Includes word vectors"],
+				["en_core_web_lg", "English: Large, Larger word vectors"],
+				["en_core_web_trf", "English: Transformer, Best accuracy, slower, uses transformers"],
+				["de_core_news_sm", "German: Small, Basic NLP"],
+				["de_core_news_md", "German: Medium, Includes word vectors"],
+				["de_core_news_lg", "German: Large, Larger word vectors"],
+				["fr_core_news_sm", "French: Small, Basic NLP"],
+				["fr_core_news_md", "French: Medium, Includes word vectors"],
+				["fr_core_news_lg", "French: Large, Larger word vectors"],
+				["es_core_news_sm", "Spanish: Small, Basic NLP"],
+				["es_core_news_md", "Spanish: Medium, Includes word vectors"],
+				["es_core_news_lg", "Spanish: Large, Larger word vectors"]
+			]
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "splitter",
+			"param": true,
+			"type": "string",
+			"title": "Text splitter",
+			"description": "The LangChain splitter class. Pick the one that matches your content: Markdown for .md, Latex for LaTeX, Character/NLTK/Spacy as needed.",
+			"default": "RecursiveCharacterTextSplitter",
+			"enum": {
+				"RecursiveCharacterTextSplitter": {
+					"title": "Recursive Character Text Splitter - General-purpose, best balance of structure & size",
+					"properties": ["langchain.splitter.separators", "langchain.splitter.mode", "langchain.splitter.strlen", "langchain.splitter.tokens"]
+				},
+				"CharacterTextSplitter": {
+					"title": "Character Text Splitter - Simple splitting with a fixed separator",
+					"properties": ["langchain.splitter.separator", "langchain.splitter.mode", "langchain.splitter.strlen", "langchain.splitter.tokens"]
+				},
+				"MarkdownTextSplitter": {
+					"title": "Markdown Text Splitter - Parsing structured markdown files",
+					"properties": ["langchain.splitter.mode", "langchain.splitter.strlen", "langchain.splitter.tokens"]
+				},
+				"LatexTextSplitter": {
+					"title": "Latex Text Splitter - Splitting scientific documents",
+					"properties": ["langchain.splitter.mode", "langchain.splitter.strlen", "langchain.splitter.tokens"]
+				},
+				"NLTKTextSplitter": {
+					"title": "NLTK Text Splitter - Sentence-based splitting using NLTK",
+					"properties": ["langchain.splitter.mode", "langchain.splitter.strlen", "langchain.splitter.tokens"]
+				},
+				"SpacyTextSplitter": {
+					"title": "Spacy Text Splitter - More advanced NLP-based sentence splitting",
+					"properties": ["langchain.splitter.model", "langchain.splitter.mode", "langchain.splitter.strlen", "langchain.splitter.tokens"]
+				}
+			}
+		}
+	],
+	"test": {
+		"profiles": ["RecursiveCharacterTextSplitter"],
+		"outputs": ["documents"],
+		"cases": [
+			{
+				"name": "Split text into chunks",
+				"text": "First paragraph with some content.\n\nSecond paragraph separated by newlines.\n\nThird paragraph for chunking.",
+				"expect": {
+					"documents": {
+						"notEmpty": false
+					}
+				}
+			}
+		]
+	}
+}

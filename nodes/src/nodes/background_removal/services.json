@@ -1,0 +1,137 @@
+{
+	"title": "Background Removal",
+	"version": "1.0.0",
+	"protocol": "rocketride.background_removal://",
+	"classType": ["image"],
+	"capabilities": ["gpu", "experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.background_removal",
+	"prefix": "background_removal",
+	"description": ["Foreground / background separation using BiRefNet (MIT). Returns an RGBA cutout with a straight (non-premultiplied) alpha channel, so downstream nodes can re-composite over any background without dark fringes. ", "Two profiles are shipped: the default 1K BiRefNet and a higher-resolution 2K variant for fine hair / detailed edges. Runs on CPU, Apple Silicon (MPS), and CUDA."],
+	"icon": "background-removal.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/background_removal",
+	"tile": ["Model: ${parameters.background_removal.profile}", "Max edge: ${parameters.background_removal.${profile}.maxEdge}"],
+	"lanes": {
+		"image": ["text", "image"]
+	},
+	"input": [
+		{
+			"lane": "image",
+			"description": "AVI image stream to remove the background from.",
+			"output": [
+				{
+					"lane": "image",
+					"description": "RGBA PNG (straight alpha) as raw stream — pipe to any node accepting image input."
+				},
+				{
+					"lane": "text",
+					"description": "JSON alpha stats: {mean_alpha, alpha_coverage_pct}."
+				}
+			]
+		}
+	],
+	//
+	// Optional:
+	//		Local property definitions. The model profile is the selector; each
+	//		profile pins its model and revision as constants and carries its
+	//		own default for the inference edge cap.
+	//
+	"propertyDefinitions": {
+		"background_removal.maxEdge": {
+			"type": "integer",
+			"title": "Max input edge (px)",
+			"description": "Downscale source so long edge <= this value before inference; alpha is upsampled back to the original source size for compositing. Lower = faster + less VRAM; higher = sharper edges.",
+			"default": 2048,
+			"minimum": 256,
+			"maximum": 4096,
+			"param": true
+		},
+		"background_removal.hr.maxEdge": {
+			"base": "background_removal.maxEdge",
+			"default": 2048
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "profile",
+			"type": "string",
+			"title": "Model",
+			"description": "BiRefNet variant — default is 1K, HR is 2K for finer edges.",
+			"default": "birefnet-default",
+			"enum": {
+				"birefnet-default": {
+					"title": "BiRefNet — default, 1K (MIT)",
+					"properties": [
+						{ "name": "model", "type": "constant", "default": "ZhengPeng7/BiRefNet" },
+						{ "name": "revision", "type": "constant", "default": "e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4" },
+						"background_removal.maxEdge"
+					]
+				},
+				"birefnet-hr": {
+					"title": "BiRefNet HR — 2K, finer hair / edge detail (MIT)",
+					"properties": [
+						{ "name": "model", "type": "constant", "default": "ZhengPeng7/BiRefNet_HR" },
+						{ "name": "revision", "type": "constant", "default": "a7a562f6fd16021180f2f4348f4de003a2d3d1e1" },
+						"background_removal.hr.maxEdge"
+					]
+				}
+			}
+		}
+	],
+	//
+	//	Test configuration for automated node testing. "profiles" lists
+	//	values of the "profile" selector.
+	//
+	"test": {
+		"profiles": ["birefnet-default"],
+		"requiresHardware": { "cuda": { "vramGb": 6 }, "mps": { "ramGb": 12 }, "cpu": { "ramGb": 12 } },
+		"outputs": ["text"],
+		"timeout": 180,
+		"cases": [
+			{
+				"name": "Remove background from image",
+				"image": "images/einstein.jpg",
+				"expect": {
+					"text": { "notEmpty": true, "contains": "mean_alpha" }
+				}
+			}
+		]
+	},
+	"fulltest": [
+		{
+			"profiles": ["birefnet-default"],
+			"requiresHardware": { "cuda": { "vramGb": 6 }, "mps": { "ramGb": 12 }, "cpu": { "ramGb": 12 } },
+			"outputs": ["text"],
+			"timeout": 400,
+			"cases": [
+				{
+					"name": "Remove background from image",
+					"image": "images/einstein.jpg",
+					"expect": {
+						"text": { "notEmpty": true, "contains": "mean_alpha" }
+					}
+				}
+			]
+		},
+		{
+			"profiles": ["birefnet-hr"],
+			"requiresHardware": { "cuda": { "vramGb": 16 }, "mps": { "ramGb": 32 }, "cpu": { "ramGb": 32 } },
+			"outputs": ["text"],
+			"timeout": 300,
+			"cases": [
+				{
+					"name": "Remove background from image",
+					"image": "images/einstein.jpg",
+					"expect": {
+						"text": { "notEmpty": true, "contains": "mean_alpha" }
+					}
+				}
+			]
+		}
+	]
+}

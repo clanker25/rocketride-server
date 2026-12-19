@@ -1,0 +1,77 @@
+{
+	"title": "Deep Agent",
+	"version": "1.0.0",
+	"protocol": "rocketride.agent_deepagent://",
+	"classType": ["agent", "tool"],
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.agent_deepagent.deepagent_agent",
+	"prefix": "agent",
+	"description": ["Single-agent execution using Deep Agents.", "Adds strategic planning, persistent state, and long-context management on top of LangChain.", "Connect Deep Agent Subagent nodes via the deepagent invoke channel for hierarchical delegation.", "Can be invoked as a tool (`<nodeId>.run_agent`) by other agents."],
+	"icon": "deepagent.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/agent_deepagent/deepagent_agent",
+	"invoke": {
+		"llm": {
+			"description": "LLM used by the agent",
+			"min": 2
+		},
+		"tool": {
+			"description": "Tools available to the agent (via control-plane invoke)",
+			"min": 0
+		},
+		"deepagent": {
+			"description": "Optional DeepAgent Subagent nodes for hierarchical delegation",
+			"min": 0
+		}
+	},
+	"lanes": {
+		"questions": ["answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. Every field is stored flat; the description,
+	//		system prompt and instructions are always declared.
+	//
+	"propertyDefinitions": {
+		"agent_description": {
+			"param": false,
+			"tool": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "Agent description",
+			"default": "",
+			"description": "What does this agent do? Describe its purpose and capabilities, this helps parent agents select and invoke it correctly."
+		},
+		"system_prompt": {
+			"param": false,
+			"tool": true,
+			"type": "string",
+			"format": "textarea",
+			"title": "System prompt",
+			"default": "",
+			"description": "Instructions that define this agent's role and behaviour. Leave blank to use the default."
+		},
+		"instructions": {
+			"param": false,
+			"tool": false,
+			"type": "array",
+			"title": "Instructions",
+			"description": "Additional instructions to guide the agent. Each line is appended to the system prompt.",
+			"item": { "name": "instruction", "type": "string", "format": "textarea" }
+		},
+		"require_tool_call": {
+			"param": true,
+			"tool": false,
+			"type": "boolean",
+			"title": "Require tool call",
+			"default": true,
+			"description": "Require the agent to invoke at least one tool before answering. When on, a run that answers without calling any tool fails with a guard error. Use for determinism-critical pipelines where an ungrounded or narrated answer must never be delivered. Off by default."
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["type", "agent_description", "system_prompt", "instructions", "require_tool_call"]
+}

@@ -1,0 +1,150 @@
+{
+	"title": "Hybrid Rerank",
+	"version": "1.0.0",
+	"protocol": "rocketride.search_hybrid://",
+	"classType": ["rerank"],
+	"capabilities": ["experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.search_hybrid",
+	"prefix": "Hybrid Rerank",
+	"description": ["A hybrid search component that re-ranks documents already retrieved by an ", "upstream vector store, fusing their vector score with a BM25 keyword score ", "for improved ordering. Uses Reciprocal Rank Fusion (RRF) to merge both ", "signals into a unified ranking that captures both semantic meaning and exact ", "keyword matches. It re-orders the retrieved candidate set rather than issuing ", "a fresh embedding lookup, so it cannot surface documents the vector store did ", "not return. Configurable alpha parameter controls the balance between vector ", "and keyword search. Ideal for RAG pipelines where neither pure semantic nor ", "pure keyword ordering alone is sufficient."],
+	"icon": "search-hybrid.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/search_hybrid",
+	"tile": ["Alpha: ${parameters.search_hybrid.${profile}.alpha}", "Top K: ${parameters.search_hybrid.top_k}"],
+	"lanes": {
+		"questions": ["documents", "answers"]
+	},
+	"test": {
+		"profiles": ["balanced"],
+		"cases": [
+			{
+				"name": "Hybrid rerank returns documents",
+				"questions": {
+					"questions": [
+						{ "text": "machine learning" }
+					],
+					"documents": [
+						{ "page_content": "Machine learning is a subset of artificial intelligence.", "score": 0.9 },
+						{ "page_content": "Deep learning uses neural networks with many layers.", "score": 1.7 },
+						{ "page_content": "Natural language processing handles text and speech.", "score": 0.5 }
+					]
+				},
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"contains": "Machine learning"
+					}
+				}
+			},
+			{
+				"name": "Unscored documents rank by relevance, not arrival order",
+				"questions": {
+					"questions": [
+						{ "text": "machine learning" }
+					],
+					"documents": [
+						{ "page_content": "The harbour was grey and cold that morning." },
+						{ "page_content": "A recipe for bread needs flour, water and salt." },
+						{ "page_content": "Machine learning is a subset of artificial intelligence." }
+					]
+				},
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"property": { "path": "[0].page_content", "contains": "Machine learning" }
+					}
+				}
+			}
+		]
+	},
+	"input": [
+		{
+			"lane": "questions",
+			"description": ["Receives questions with attached documents (from an upstream vector ", "store search) and re-ranks them using hybrid vector + BM25 scoring."],
+			"output": [
+				{
+					"lane": "documents",
+					"description": ["Produces documents re-ranked by hybrid search score, combining ", "vector similarity and keyword relevance via Reciprocal Rank Fusion."],
+					"output": []
+				},
+				{
+					"lane": "answers",
+					"description": ["Produces an answer composed from the top-ranked documents."],
+					"output": []
+				}
+			]
+		}
+	],
+	//
+	// Optional:
+	//		Local property definitions. The search mode is the selector; a mode
+	//		whose vector weight differs from the shared one aliases the shared
+	//		definition with its own default, so each mode keeps its own stored
+	//		value. The result count and the RRF constant are referenced by
+	//		every mode, so they are shared and stored flat.
+	//
+	"propertyDefinitions": {
+		"search_hybrid.alpha": {
+			"type": "number",
+			"title": "Alpha (vector weight)",
+			"description": "Weight for vector scores (0.0 = BM25 only, 1.0 = vector only, 0.5 = balanced)",
+			"param": true,
+			"default": 1.5,
+			"minimum": 0.0,
+			"maximum": 1.0
+		},
+		"search_hybrid.semantic.alpha": {
+			"base": "search_hybrid.alpha",
+			"default": 0.8
+		},
+		"search_hybrid.keyword.alpha": {
+			"base": "search_hybrid.alpha",
+			"default": 0.2
+		},
+		"search_hybrid.top_k": {
+			"type": "integer",
+			"title": "Top K results",
+			"description": "Maximum number of results to return after hybrid ranking",
+			"param": true,
+			"default": 10,
+			"minimum": 1
+		},
+		"search_hybrid.rrf_k": {
+			"type": "integer",
+			"title": "RRF constant (k)",
+			"description": "Reciprocal Rank Fusion constant. Higher values reduce impact of top rankings",
+			"param": true,
+			"default": 60,
+			"minimum": 0
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "profile",
+			"title": "Search mode",
+			"description": "Select the balance between vector and keyword search",
+			"type": "string",
+			"param": false,
+			"default": "balanced",
+			"enum": {
+				"balanced": {
+					"title": "Balanced - Equal weight to vector and keyword search",
+					"properties": ["search_hybrid.alpha", "search_hybrid.top_k", "search_hybrid.rrf_k"]
+				},
+				"semantic": {
+					"title": "Semantic-heavy - Emphasize vector similarity",
+					"properties": ["search_hybrid.semantic.alpha", "search_hybrid.top_k", "search_hybrid.rrf_k"]
+				},
+				"keyword": {
+					"title": "Keyword-heavy - Emphasize BM25 keyword matching",
+					"properties": ["search_hybrid.keyword.alpha", "search_hybrid.top_k", "search_hybrid.rrf_k"]
+				}
+			}
+		}
+	]
+}

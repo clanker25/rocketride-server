@@ -1,0 +1,210 @@
+{
+	"title": "Persistent Memory",
+	"version": "1.0.0",
+	"protocol": "rocketride.memory_persistent://",
+	"classType": ["memory"],
+	"capabilities": ["experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.memory_persistent",
+	"prefix": "memory",
+	"icon": "memory.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/memory_persistent",
+	"description": [
+		"A persistent cross-session memory node that retains data across pipeline",
+		"invocations. Supports Redis for production and in-memory backends for",
+		"testing. Provides session management, keyed storage, history tracking,",
+		"and automatic summarization of older entries."
+	],
+	"lanes": {
+		"questions": ["questions"],
+		"answers": ["answers"]
+	},
+	"input": [
+		{
+			"lane": "questions",
+			"description": "Questions are enriched with session memory context before forwarding",
+			"output": [
+				{ "lane": "questions", "description": "Questions with memory context attached in metadata" }
+			]
+		},
+		{
+			"lane": "answers",
+			"description": "Answers are stored in session memory for future retrieval",
+			"output": [
+				{ "lane": "answers", "description": "Answers passed through after persistence" }
+			]
+		}
+	],
+	//
+	// Optional:
+	//		Local property definitions. The backend is the selector: "memory",
+	//		"redis" (a Redis at the node's own host, port and password) and
+	//		"connection" (a Redis whose address and login are the node's Redis
+	//		connection's: the memory_persistent_connection.* fields, which only
+	//		the credentials block below uses). The TTL defaults differ per
+	//		backend (an in-memory store expires with the run), so each branch
+	//		aliases it with its own default; both Redis branches share the Redis
+	//		one. History settings are shared by every backend and stored flat.
+	//
+	"propertyDefinitions": {
+		"memory_persistent.redis_host": {
+			"type": "string",
+			"title": "Redis Host",
+			"description": "Redis server hostname",
+			"default": "localhost",
+			"minLength": 1
+		},
+		"memory_persistent.redis_port": {
+			"type": "integer",
+			"title": "Redis Port",
+			"description": "Redis server port",
+			"default": 6379,
+			"minimum": 1,
+			"maximum": 65535
+		},
+		"memory_persistent.redis_password": {
+			"type": "string",
+			"title": "Redis Password",
+			"description": "Redis server password (leave empty for no auth)",
+			"secret": true
+		},
+		"memory_persistent_connection.host": {
+			"type": "string",
+			"title": "Host",
+			"required": true,
+			"description": "The Redis server's host name or address, such as cache.example.com. The node sends the password only to this server."
+		},
+		"memory_persistent_connection.port": {
+			"type": "integer",
+			"title": "Port",
+			"default": 6379,
+			"minimum": 1,
+			"maximum": 65536,
+			"description": "The port the Redis server answers on: 6379 unless the server says otherwise."
+		},
+		"memory_persistent_connection.username": {
+			"type": "string",
+			"title": "Username (optional)",
+			"description": "The Redis user the node logs in as, on a server with access control lists. Leave it empty to log in with the password alone, or for a server with no authentication."
+		},
+		"memory_persistent_connection.password": {
+			"type": "string",
+			"title": "Password (optional)",
+			"secret": true,
+			"trim": true,
+			"description": "The password the node logs in with. Leave it empty for a server with no password."
+		},
+		"memory_persistent_connection.tls": {
+			"type": "boolean",
+			"title": "TLS",
+			"default": false,
+			"description": "Connect to the server with TLS, as a managed Redis service's TLS endpoint requires."
+		},
+		"memory_persistent.session_ttl_hours": {
+			"type": "number",
+			"title": "Session TTL (hours)",
+			"description": "How long sessions persist before auto-expiry (0 = no expiry)",
+			"param": true,
+			"tool": false,
+			"default": 0,
+			"minimum": 0
+		},
+		"memory_persistent.redis.session_ttl_hours": { "base": "memory_persistent.session_ttl_hours", "default": 24 },
+		"memory_persistent.max_history": {
+			"type": "integer",
+			"title": "Max History Entries",
+			"description": "Maximum history entries per session before auto-summarization",
+			"param": true,
+			"tool": false,
+			"default": 100,
+			"minimum": 2
+		},
+		"memory_persistent.auto_summarize": {
+			"type": "boolean",
+			"title": "Auto-Summarize",
+			"description": "Automatically summarize older history entries when limit is reached",
+			"param": true,
+			"tool": false,
+			"default": true
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "backend",
+			"type": "string",
+			"title": "Backend",
+			"description": "Storage backend: redis (production), a Redis connection (its address and login are the connection's, chosen in Settings > Agent Connections; the session and history settings are still the node's own) or memory (testing)",
+			"default": "memory",
+			"enum": {
+				"memory": {
+					"title": "In-Memory (testing)",
+					"properties": ["memory_persistent.session_ttl_hours", "memory_persistent.max_history", "memory_persistent.auto_summarize"]
+				},
+				"redis": {
+					"title": "Redis",
+					"properties": [
+						"memory_persistent.redis_host",
+						"memory_persistent.redis_port",
+						"memory_persistent.redis_password",
+						"memory_persistent.redis.session_ttl_hours",
+						"memory_persistent.max_history",
+						"memory_persistent.auto_summarize"
+					]
+				},
+				// The address and the login are the node's Redis connection's.
+				// The node's own host, port and password are not listed: they
+				// stay in the redis branch, where a pipeline saved before this
+				// branch existed keeps them.
+				"connection": {
+					"title": "Redis connection (Settings > Agent Connections)",
+					"properties": [
+						"memory_persistent.redis.session_ttl_hours",
+						"memory_persistent.max_history",
+						"memory_persistent.auto_summarize"
+					]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//		The connection backend (backend "connection"): a Redis connection the
+	//		server holds, its host, port, username, password and TLS. The node
+	//		fetches it when it starts, with self.server.credentials('memory_redis'),
+	//		and connects with the connection's values only; the session and
+	//		history settings stay the node's. The redis backend (an empty
+	//		password included: a server with no authentication) and the memory
+	//		backend ask for no connection and run as before. "when" names the
+	//		selector only.
+	//
+	"credentials": {
+		"type": "memory_redis",
+		"label": "Persistent memory (Redis)",
+		"description": "A Redis server the Persistent Memory node keeps its sessions in: its host and port, with a username, password and TLS where it takes them. The node sends the password only to that server.",
+		"properties": ["memory_persistent_connection.host", "memory_persistent_connection.port", "memory_persistent_connection.username", "memory_persistent_connection.password", "memory_persistent_connection.tls"],
+		"when": { "backend": ["connection"] }
+	},
+	//
+	// Optional:
+	//		Test configuration for automated node testing. "profiles" lists values
+	//		of the root selector; the framework writes the selected one at its path.
+	//
+	"test": {
+		"profiles": ["memory"],
+		"connection": { "fields": { "host": "localhost" } },
+		"cases": [
+			{
+				"name": "Forwards a question with no session_id unchanged",
+				"questions": "hello world",
+				"expect": {
+					"questions": { "notEmpty": true }
+				}
+			}
+		]
+	}
+}

@@ -1,0 +1,211 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Azure",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.azure://",
+	//
+	// Required:
+	//		The physical type - "cpp" makes this a C++ node. The engine loads
+	//		the shared library named by "path" and calls its initializeNode
+	//		entry point, which registers the factories this protocol resolves
+	//		to.
+	//
+	"node": "cpp",
+	//
+	// Required (for "node": "cpp"):
+	//		Base name of the node's shared library, without the platform
+	//		prefix or extension. Must match the target name passed to
+	//		rocketride_add_node in CMakeLists.txt.
+	//
+	"path": "azure",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": [],
+	//
+	// Required for a source:
+	//		How work reaches this source: "request" (every unit of work
+	//		arrives as a caller's request), "listener" (it listens on an
+	//		outside channel for as long as it runs) or "scan" (it reads a
+	//		store on its own). A source that declares none is a "scan".
+	//
+	"sourceKind": "scan",
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["internal", "network"],
+	//
+	// The identity of the node's stored scan state (services-schema.md, stateKeyRule): how an endpoint
+	// key pin in its stateKey setting is made from its settings, and which store it belongs to. The
+	// key is the one the node keyed by before it keyed by its connection, byte for byte (blob.cpp:102-109
+	// @ a4a7e1e2c2: the account name, "/", the endpoint suffix, its default when unset; a target adds
+	// "/<storePath>" in the node): it named every object URL, so a pin the rule makes holds while the
+	// run's connection is for that account. A pin with no store takes the store the rule makes from its
+	// key, which must still be exactly the rule's
+	//
+	"stateKeyRule": {
+		"requires": ["parameters.accountName"],
+		"key": "{parameters.accountName}/{parameters.endpointSuffix|blob.core.windows.net}",
+		"store": "{parameters.accountName}.{parameters.endpointSuffix|blob.core.windows.net}"
+	},
+	//
+	// Optional:
+	//		Supported actions - if not specified, no actions are supported
+	//		engine
+	//
+	"actions": ["export", "delete", "download"],
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "Microsoft Azure",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A source component that reads data from Azure blobs. It enables ", "ingestion of files and documents stored in Azure for further processing within ", "the pipeline. It fetches its Azure Blob Storage connection when the pipeline ", "starts and reaches the storage account directly; the ", "component supports secure and scalable access to cloud-hosted data across ", "various formats."],
+	//
+	//	Optional:
+	//		Displayed on the user interface
+	//
+	"icon": "azure-blob.svg",
+	//
+	// Optional:
+	//	  Documentation link for this driver
+	//
+	"documentation": "https://bit.ly/4hG9ux1",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"_source": ["tags"]
+	},
+	"input": [
+		{
+			"lane": "_source",
+			"output": [
+				{
+					"lane": "tags",
+					"description": "Outputs documents to be processed."
+				}
+			]
+		}
+	],
+	//
+	// Optional:
+	//		Local property definitions. The storage account, its endpoint and
+	//		its key are the azure_blob connection's (Settings > Agent
+	//		Connections), never the node's: the node keeps the account label
+	//		its paths start with (in the "parameters" group, where the C++
+	//		node reads it) and the containers it reaches, its credential scope.
+	//
+	"propertyDefinitions": {
+		"azure_blob.endpoint": {
+			"type": "string",
+			"title": "Blob endpoint",
+			"description": "The storage account's Blob service endpoint, such as https://<account>.blob.core.windows.net: the service's root, with no container or path after it, or the containers listed would be read as blob prefixes.",
+			"format": "url",
+			"required": true
+		},
+		"azure_blob.account": {
+			"type": "string",
+			"title": "Account name",
+			"description": "The storage account's name: 3 to 24 lower-case letters and digits.",
+			"required": true
+		},
+		"azure_blob.accountKey": {
+			"type": "string",
+			"title": "Account key",
+			"description": "One of the storage account's access keys, as the Azure portal shows it (base64).",
+			"secret": false,
+			"required": true
+		},
+		"azure_blob.caCertificate": {
+			"type": "string",
+			"title": "CA certificate (optional)",
+			"description": "The PEM certificate of the CA that issued the storage account's own certificate, for a store behind a private CA (MinIO, Ceph, an internal gateway). It is trusted beside the usual trusted roots, never instead of them. At most 64 KB.",
+			"format": "textarea",
+			"role": "ca"
+		},
+		"azure_blob.scopes": {
+			"type": "array",
+			"title": "Containers",
+			"description": "The containers this connection may reach. With none listed it reaches none. A name may be a pattern: * for any run of characters, ? for one, [abc] or [a-z] for one of those, [!x] for one that is not; * alone is every container in the account.",
+			"item": { "name": "container", "type": "string", "title": "Container" },
+			"default": []
+		},
+		"azure.account": {
+			"type": "string",
+			"title": "Account label",
+			"description": "The name this node's object paths start with (/<account>/<container>/...), in a storage account's form: 3 to 24 lowercase letters and digits. A label only: the storage account itself, its endpoint and its key are the Azure Blob Storage connection's.",
+			"pattern": "^[a-z0-9]{3,24}$",
+			"minLength": 3,
+			"maxLength": 24,
+			"required": false
+		},
+		"azure.containers": {
+			"type": "array",
+			"title": "Containers",
+			"description": "The containers this node reads. Each include path starts with one of them, and the node's Azure Blob Storage connection must allow each.",
+			"item": { "name": "container", "type": "string", "title": "Container" }
+		},
+		// The endpoint key a converted node keeps (O14/A9): written by the conversion
+		// (legacy.stateKey below), never by a person, and kept by every later save
+		"azure.stateKey": {
+			"hidden": true,
+			"type": "object"
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		"type",
+		"actions",
+		"source.mode",
+		{
+			"name": "parameters",
+			"properties": ["azure.account"]
+		},
+		"azure.containers",
+		"azure.stateKey",
+		{
+			"name": "include",
+			"type": "array",
+			"description": "Example path: container/path/to/your/blobs/*",
+			"item": "Pipe.include.path"
+		},
+		{
+			"name": "exclude",
+			"type": "array",
+			"description": "Example path: container/path/to/your/blobs/*",
+			"item": "Pipe.exclude.path"
+		}
+	],
+	//
+	// Optional:
+	//     The fields of this node's own azure_blob connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('azure_blob')
+	//
+	"credentials": {
+		"type": "azure_blob",
+		"label": "Azure Blob Storage",
+		"description": "An Azure storage account's Blob service: its endpoint, name and access key, and the containers the connection may reach. Each request is signed with the key (Shared Key); the key itself is never sent.",
+		"properties": ["azure_blob.endpoint", "azure_blob.account", "azure_blob.accountKey", "azure_blob.caCertificate", "azure_blob.scopes"],
+		"matches": { "account": "parameters.account" },
+		"scopes": [{ "field": "containers" }]
+	}
+}

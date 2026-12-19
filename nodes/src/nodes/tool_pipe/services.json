@@ -1,0 +1,48 @@
+{
+	"title": "Pipeline Tool",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_pipe://",
+	"classType": ["tool"],
+	"sourceKind": "request",
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_pipe",
+	"prefix": "tool_pipe",
+	"description": ["Exposes an inline pipeline as an agent tool.", "Connect this node's output lanes to any pipeline nodes on the same canvas.", "When an agent calls the tool, the input is routed to every connected output lane.", "End each connected branch with a response node to return results."],
+	"icon": "pipetool.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_pipe",
+	"tile": ["run_pipe"],
+	"lanes": {
+		"_source": ["text", "questions", "documents", "table", "answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions.
+	//
+	"propertyDefinitions": {
+		"tool_pipe.tool_description": {
+			"type": "string",
+			"title": "Tool Description",
+			"description": "Natural-language description the agent uses to decide when to call this tool",
+			"param": true,
+			"tool": false,
+			"default": ""
+		},
+		"tool_pipe.return_type": {
+			"type": "string",
+			"title": "Return Type",
+			"description": "Which response lane value to return to the agent",
+			"param": true,
+			"tool": true,
+			"default": "text",
+			"enum": [
+				["text", "Text"],
+				["answers", "Answers"],
+				["documents", "Documents"],
+				["table", "Table"]
+			]
+		}
+	},
+	"properties": ["type", "tool_pipe.tool_description", "tool_pipe.return_type"]
+}

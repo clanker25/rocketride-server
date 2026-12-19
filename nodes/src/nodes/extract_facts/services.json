@@ -1,0 +1,149 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Fact Extractor",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.extract_facts://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["text"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": [],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.extract_facts",
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "extract_facts",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["The extraction brain. Reads document context together with a table cell by cell, ", "and runs a validator pass that double-checks the extracted values on disagreement, ", "reconciling and tie-breaking before emitting fully-qualified facts. Each fact carries ", "the user-configured target fields plus auto-attached provenance (page, table id, row, ", "column, source text, and a confidence score) so downstream consumers can trace every ", "value back to where it came from."],
+	//
+	//	Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "util-text.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/extract_facts",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces. A single 'llm' invoke lane is used; the
+	//		validator is a second prompt pass on this same lane.
+	//
+	"invoke": {
+		"llm": {
+			"description": "LLM to use for fact extraction and validation",
+			"min": 1
+		}
+	},
+	"lanes": {
+		"table": ["answers", "documents"],
+		"documents": ["answers", "documents"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The fact fields are a list of
+	//		(field, type, default) items; the two toggles are stored flat.
+	//
+	"propertyDefinitions": {
+		"facts.column": {
+			"type": "string",
+			"title": "Field",
+			"default": "field",
+			"minLength": 3,
+			"maxLength": 32,
+			"description": "Name of the target fact field"
+		},
+		"facts.type": {
+			"type": "string",
+			"title": "Type",
+			"default": "text",
+			"enum": [
+				["text", "Text"],
+				["decimal", "Number"],
+				["int", "Integer"],
+				["date", "Date"],
+				["time", "Time"],
+				["datetime", "DateTime"],
+				["timestamp", "Timestamp"],
+				["binary", "Binary"],
+				["json", "JSON"],
+				["html", "HTML"],
+				["url", "URL"],
+				["email", "Email"],
+				["phone", "Phone"],
+				["ipv4", "IPv4"],
+				["ipv6", "IPv6"],
+				["uuid", "UUID"],
+				["guid", "GUID"]
+			]
+		},
+		"facts.defval": {
+			"type": "string",
+			"title": "Default Value",
+			"default": ""
+		},
+		"facts.fields": {
+			"param": true,
+			"type": "array",
+			"title": "Fields",
+			"description": "The facts to extract from each record.",
+			"minItems": 1,
+			"maxItems": 32,
+			"item": {
+				"name": "field",
+				"properties": ["facts.column", "facts.type", "facts.defval"]
+			}
+		},
+		"facts.validate": {
+			"type": "boolean",
+			"title": "Validate",
+			"description": "Run a second validator prompt pass that double-checks extracted facts and reconciles on disagreement.",
+			"param": true,
+			"default": true
+		},
+		"facts.include_provenance": {
+			"type": "boolean",
+			"title": "Include Provenance",
+			"description": "Auto-attach provenance (page, table id, row, column, source text, confidence) to every emitted fact.",
+			"param": true,
+			"default": true
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["facts.fields", "facts.validate", "facts.include_provenance"]
+}

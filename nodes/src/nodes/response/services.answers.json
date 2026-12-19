@@ -1,0 +1,98 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Return Answers",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.response_answers://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["infrastructure"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": [],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.response",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": [
+		"A component that returns processed answers back to the requesting client. ",
+		"It handles the response phase of the HTTP request-response cycle by returning ",
+		"the results as a JSON object. This component ensures that data is transmitted ",
+		"efficiently and clearly to the client, providing a standardized format for ",
+		"the response."
+	],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "util-infrastructure.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/response",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"answers": []
+	},
+	//
+	// Optional:
+	//		Local property definitions - these define fields only for the
+	//		current service. You may also reference global propertyDefinitions
+	//		(see services.common.json) from "properties".
+	//
+	"propertyDefinitions": {
+		"laneName": {
+			"reserved": {
+				// The keys the result object already holds for something other than a lane: the node writes
+				// result_types, name, path, metadata and tokens; the data channel adds objectId, and error when
+				// the object failed; the webhook adds status. A lane mapped to one would crash on append or be
+				// overwritten (#2438). Validate and publish read this for the nodes a source reaches, and the
+				// node reads it at its own validate and at each call
+				"values": ["result_types", "name", "path", "metadata", "objectId", "error", "status", "tokens"],
+				"message": "Result key {keys} is reserved: the result already holds {reserved}. Choose another key."
+			},
+			"type": "string",
+			"title": "Identifier key within result",
+			"minLength": 1,
+			"param": true,
+			"tool": false,
+			"default": "answers",
+			"maxLength": 64
+		}
+	},
+	//
+	// Required:
+	//		Defines the fields shown in the node's config panel, in order
+	//
+	"properties": ["laneName"]
+}

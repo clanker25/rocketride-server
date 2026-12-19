@@ -1,0 +1,164 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Reducto",
+	"version": "1.0.0",
+
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.reducto://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["data"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine. Not needed for cloud-based processing.
+	//
+	"capabilities": [],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.reducto",
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "reducto",
+	//
+	// Optional:
+	//	Description to of this driver
+	//
+	"description": ["A parsing component that uses Reducto to extract text and structured data ", "from various document formats including PDFs, images, and other document types. ", "It provides high-quality text extraction with support for tables, layout preservation, ", "and multiple output formats."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "reducto.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/reducto",
+
+	//
+	// Required:
+	//		Defines the input and output data types for the node
+	//
+	"lanes": {
+		"tags": ["text", "table"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. Advanced mode reads the three option
+	//		dictionaries and ignores the simple-mode switches.
+	//
+	"propertyDefinitions": {
+		"reducto.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": true,
+			"required": false
+		},
+		"reducto.customEndpoint": {
+			"type": "string",
+			"title": "Custom endpoint (optional)",
+			"description": "The provider's API at another address: a self-hosted or private deployment, a regional endpoint, or an emulator, such as https://api.example.internal. Empty, the provider's usual endpoint. The connection's key is sent there.",
+			"format": "url"
+		},
+		"reducto.caCertificate": {
+			"type": "string",
+			"title": "CA certificate (optional)",
+			"description": "The PEM certificate of the CA that issued the Custom endpoint's own certificate, for a private Reducto deployment behind a private CA or with a self-signed certificate, used only with a Custom endpoint: with none the connection reaches the provider's usual endpoint and this is not used. It is trusted beside the usual trusted roots and the server's outbound CA, never instead of them. At most 64 KB.",
+			"format": "textarea",
+			"role": "ca"
+		},
+		"reducto.parse_mode": {
+			"param": true,
+			"type": "boolean",
+			"title": "Advanced Mode",
+			"description": "Toggle to use the advanced parse mode, and have access to the full set of options from the Reducto API. In advanced mode the simple-mode switches are ignored.",
+			"default": false
+		},
+		"reducto.Contains_Handwritten_Text": {
+			"param": true,
+			"type": "boolean",
+			"title": "Contains Handwritten Text",
+			"description": "Simple mode: enables Agentic OCR mode for better handwriting recognition and small text/table cell corrections.",
+			"default": true
+		},
+		"reducto.Contains_Non_English_Text": {
+			"param": true,
+			"type": "boolean",
+			"title": "Contains Non-English Text",
+			"description": "Simple mode: enables the Multilingual OCR system which can parse non-Germanic languages and unicode symbols.",
+			"default": true
+		},
+		"reducto.Summarize_Text": {
+			"param": true,
+			"type": "boolean",
+			"title": "AI Summarize Figures/Images",
+			"description": "Simple mode: generate AI summaries for figures, diagrams, and images using vision-language models.",
+			"default": false
+		},
+		"reducto.options": {
+			"param": true,
+			"type": "string",
+			"title": "Options",
+			"description": "Advanced mode: options for the Reducto API as a Python dictionary, e.g. {'key': 'value', 'flag': True}. Empty keeps the API defaults. See https://docs.reducto.ai/parsing/default-configurations for the available options and examples.",
+			"format": "textarea",
+			"default": ""
+		},
+		"reducto.advanced_options": {
+			"param": false,
+			"type": "string",
+			"title": "Advanced Options",
+			"description": "Advanced mode: advanced options for the Reducto API as a Python dictionary. Empty keeps the API defaults.",
+			"format": "textarea",
+			"default": ""
+		},
+		"reducto.experimental_options": {
+			"param": true,
+			"type": "string",
+			"title": "Experimental Options",
+			"description": "Advanced mode: experimental options for the Reducto API as a Python dictionary. Empty keeps the API defaults.",
+			"format": "textarea",
+			"default": ""
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["reducto.parse_mode", "reducto.Contains_Handwritten_Text", "reducto.Contains_Non_English_Text", "reducto.Summarize_Text", "reducto.options", "reducto.advanced_options", "reducto.experimental_options"],
+	//
+	// Optional:
+	//		The fields of this node's Reducto connection: its API key, and its
+	//		endpoint when it is not Reducto's usual one. They are this node's
+	//		own fields, defined above; beginGlobal reads them with
+	//		self.server.credentials('reducto').
+	//
+	"credentials": {
+		"type": "reducto",
+		"label": "Reducto",
+		"description": "The Reducto API, with an API key.",
+		"properties": ["reducto.apikey", "reducto.customEndpoint", "reducto.caCertificate"]
+	}
+}

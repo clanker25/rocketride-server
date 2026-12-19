@@ -1,0 +1,44 @@
+{
+	"title": "File Store Source",
+	"version": "1.0.0",
+	"protocol": "rocketride.filestore_source://",
+	"classType": ["source"],
+	"sourceKind": "scan",
+	"capabilities": ["noinclude"],
+	"register": "endpoint",
+	"node": "python",
+	"path": "nodes.tool_filesystem",
+	"prefix": "fs",
+	"icon": "file-system.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_filesystem",
+	"description": ["File Store source. Streams files from the node storage folder (.node-storage) into the pipeline as raw objects for downstream processing.", "Point it at a file to process just that file, or at a folder to process every file in it; enable 'Recursive' to also descend into subfolders.", "Paths are relative to the .node-storage folder of the rung the run was started from (your own files for your run, the team's for a team deployment, the organization's for an org deployment)."],
+	"tile": ["Path: ${parameters.filesystem.path}"],
+	"lanes": {
+		"_source": ["tags"]
+	},
+	"propertyDefinitions": {
+		"filesystem.path": {
+			"type": "string",
+			"title": "Path",
+			"description": "File or folder to process, relative to the .node-storage folder. A folder processes every file directly inside it.",
+			"required": true
+		},
+		"filesystem.recursive": {
+			"type": "boolean",
+			"title": "Recursive",
+			"description": "When the path is a folder, also process all files in its subfolders.",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		}
+	},
+	"properties": [
+		"type",
+		{
+			"name": "parameters",
+			"properties": ["filesystem.path", "filesystem.recursive"]
+		}
+	]
+}

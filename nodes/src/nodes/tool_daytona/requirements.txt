@@ -1,0 +1,5 @@
+# The release the node is written against. Its httpx, websockets and aiofiles
+# ranges are below the versions the engine's base set resolves to, so a run
+# that holds this node resolves its nodes together with the base files and
+# keeps those three packages in its own folder.
+daytona==0.140.0

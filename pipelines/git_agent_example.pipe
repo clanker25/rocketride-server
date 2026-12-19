@@ -1,0 +1,157 @@
+{
+  "name": "Git Agent",
+  "description": "A general-purpose git agent. Tell it what you want done in plain English and it will use the available git tools to carry it out.",
+  "components": [
+    {
+      "id": "chat_1",
+      "provider": "rocketride.chat",
+      "name": "Trigger",
+      "config": {
+        "hideForm": true,
+        "mode": "Source",
+        "type": "rocketride.chat"
+      },
+      "ui": {
+        "position": {
+          "x": 20,
+          "y": 200
+        },
+        "measured": {
+          "width": 150,
+          "height": 66
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      }
+    },
+    {
+      "id": "agent_langchain_1",
+      "provider": "rocketride.agent_langchain",
+      "name": "Git Agent",
+      "config": {
+        "instructions": [
+          "You are a git agent with access to a pre-configured repository: the one the git tool node's Repository path names.",
+          "",
+          "Carry out whatever the user asks using the available git tools. Use your judgement to decide which tools to call and in what order.",
+          "",
+          "A few hard rules:",
+          "- If you write or modify files, always stage and commit the changes. A commit that exists only locally is not done — push it.",
+          "- When pushing, report the branch name and commit SHA only after git.push returns status='pushed'.",
+          "- If the user's request is ambiguous, make a reasonable assumption and state it before proceeding."
+        ]
+      },
+      "ui": {
+        "position": {
+          "x": 240,
+          "y": 200
+        },
+        "measured": {
+          "width": 150,
+          "height": 86
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "questions",
+          "from": "chat_1"
+        }
+      ]
+    },
+    {
+      "id": "llm_gemini_1",
+      "provider": "rocketride.llm_gemini",
+      "name": "Gemini LLm",
+      "config": {
+        "custom": {
+          "modelTotalTokens": 1000000,
+          "customModel": "gemini-3.1-flash-lite-preview"
+        },
+        "model": "custom"
+      },
+      "ui": {
+        "position": {
+          "x": 130,
+          "y": 380
+        },
+        "measured": {
+          "width": 150,
+          "height": 66
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "llm",
+          "from": "agent_langchain_1"
+        }
+      ]
+    },
+    {
+      "id": "tool_git_1",
+      "provider": "rocketride.tool_git",
+      "name": "Git",
+      "config": {
+        "type": "rocketride.tool_git",
+        "repoPath": "/path/to/your/repository",
+        "authType": "connection",
+        "safeMode": true
+      },
+      "ui": {
+        "position": {
+          "x": 350,
+          "y": 380
+        },
+        "measured": {
+          "width": 150,
+          "height": 37
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "control": [
+        {
+          "classType": "tool",
+          "from": "agent_langchain_1"
+        }
+      ]
+    },
+    {
+      "id": "response_answers_1",
+      "provider": "rocketride.response_answers",
+      "config": {
+        "laneName": "answers"
+      },
+      "ui": {
+        "position": {
+          "x": 447,
+          "y": 222
+        },
+        "measured": {
+          "width": 150,
+          "height": 66
+        },
+        "nodeType": "default",
+        "formDataValid": true
+      },
+      "input": [
+        {
+          "lane": "answers",
+          "from": "agent_langchain_1"
+        }
+      ]
+    }
+  ],
+  "source": "chat_1",
+  "project_id": "e502a611-60f3-4fda-bd2f-446c33309a33",
+  "viewport": {
+    "x": 15.5,
+    "y": -120.9,
+    "zoom": 1.04
+  },
+  "schema": 2,
+  "version": 1,
+  "docRevision": 9
+}

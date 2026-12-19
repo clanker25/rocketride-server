@@ -1,0 +1,1 @@
+landingai-ade==1.18.1

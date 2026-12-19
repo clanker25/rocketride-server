@@ -1,0 +1,55 @@
+// =============================================================================
+// MIT License
+// Copyright (c) 2026 Aparavi Software AG
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+// =============================================================================
+
+// =============================================================================
+// TOOLS/CORE — arming the sidebar-side tool peers
+// =============================================================================
+//
+// A tool's panel mounts lazily (SidebarChrome builds it on first selection,
+// or on the bus peer's controller summon). Its sidebar-side PEER must not:
+// that peer carries the standing subscription which holds frame payloads
+// while no mount is listening — and which raises the summon that causes the
+// mount in the first place. Created late, there is nothing subscribed to the
+// tool's topics and frame traffic is signalled into the void.
+//
+// Creating one is a handful of bus subscriptions. No remote is loaded, which
+// is the whole point: arming is cheap, mounting is not.
+// =============================================================================
+
+import { useEffect } from 'react';
+
+/**
+ * Ensures a sidebar-side peer exists for every listed tool.
+ *
+ * @param toolIds - The pinned tool ids.
+ * @param peerFor - The host's per-tool peer factory (must be idempotent and
+ *                  cached per id — this calls it on every list change).
+ */
+export function useArmedToolPeers(toolIds: readonly string[], peerFor: (appId: string) => unknown): void {
+	// Join the ids so a re-ordered or re-created array does not re-run this.
+	const key = toolIds.join('\0');
+	useEffect(() => {
+		for (const id of key ? key.split('\0') : []) peerFor(id);
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the id SET, not the array identity
+	}, [key, peerFor]);
+}

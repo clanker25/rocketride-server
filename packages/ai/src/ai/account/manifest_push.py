@@ -1,0 +1,125 @@
+# =============================================================================
+# MIT License
+# Copyright (c) 2026 Aparavi Software AG
+# =============================================================================
+"""
+Targeted app-manifest refresh to ONE user's connections.
+
+Used by the build and publish flows to tell a user's open shells that the
+app manifest moved (new build finished, version published). Extracted from
+the retired dev-overlay module: publish refreshes are platform behavior,
+not a dev feature, and they outlive the dev overlay's removal.
+"""
+
+import asyncio
+from typing import Any, Sequence
+
+from rocketlib import debug
+
+# Seconds one refresh send may take. A session that has stopped reading its socket would otherwise hold the
+# caller (a publish, a disable, a remove) and everything it does after the refresh; the same bound as a
+# broadcast delivery (task_server.CONST_EVENT_SEND_TIMEOUT). The refresh is best effort: a send past it is
+# logged by its caller and the next connection is tried
+REFRESH_SEND_TIMEOUT = 5.0
+
+
+async def _send(conn: Any, event: str, body: Any) -> None:
+    """Send one refresh event to one connection, within :data:`REFRESH_SEND_TIMEOUT`."""
+    await asyncio.wait_for(conn.send_event(event, body=body), REFRESH_SEND_TIMEOUT)
+
+
+async def push_account(server: Any, user_id: str, removed: Sequence[str] = ()) -> None:
+    """
+    Push the rebuilt account payload to every open connection of ONE user.
+
+    On SaaS the account is rebuilt and pushed via ``push_account_update``;
+    on OSS (no DB-backed account service) the connection's
+    ``AccountInfo.apps`` is rebuilt in place — decorated by the account
+    layer with the user's real desktop — and pushed as ``apaext_account``.
+    The desktop writes (``desktop_add`` / ``desktop_remove``) call this
+    directly: the manifest did not move, only the user's membership did.
+
+    Args:
+        server:  TaskServer instance (holds the connection registry).
+        user_id: The only user whose connections receive the push.
+        removed: The names ``desktop_remove`` just took off the desktop.
+                 On OSS each pipe among them rides this one push with
+                 ``onDesktop: False``, as an app off the desktop rides every
+                 push, so the user's other sessions stop offering Open. The
+                 SaaS rebuild does not read them.
+    """
+    from ai.account import account
+
+    if getattr(account, '_service', None) is not None:
+        # SaaS: one rebuild+push per connection of this user
+        try:
+            await server.push_account_update(user_id)
+        except Exception as exc:
+            debug(f'[manifest_push] push_account_update failed for {user_id}: {exc}')
+    else:
+        # OSS: rebuild the apps list directly (single implicit user).
+        # One rebuild serves every connection: the list depends only on
+        # user_id, and each rebuild re-walks the deployment registry and
+        # mints a signed URL per deployed app.
+        try:
+            apps = await account.get_apps_for_user(user_id, [])
+        except Exception as exc:
+            debug(f'[manifest_push] OSS apps rebuild failed: {exc}')
+            apps = None
+        for conn in list(server._connections.values()):
+            info = getattr(conn, '_account_info', None)
+            if apps is None or not info or info.userId != user_id:
+                continue
+            try:
+                # The OSS authenticate() decoration already rode in with the
+                # rebuilt list (free + the user's real desktop membership);
+                # the desktop's agents follow, as authenticate() appends them.
+                listed = [a for a in apps if a.get('id')] + await account.desktop_pipe_tiles(info)
+
+                # A pipe just taken off the desktop is in neither part, so a
+                # session merging this push by id would keep showing it as
+                # held: it follows, off the desktop, resolved as this
+                # connection's identity reaches it. A name already listed
+                # (an app, or a pipe added back meanwhile) is left as listed,
+                # and a failed lookup costs the extra entries, never the push.
+                shown = {a.get('id') for a in listed}
+                gone = [name for name in removed if name not in shown]
+                if gone:
+                    from ai.account.pipe_deploy import removed_pipe_entries
+
+                    try:
+                        listed += await removed_pipe_entries(account, info, gone)
+                    except Exception as exc:
+                        debug(f'[manifest_push] removed agents could not be resolved: {exc}')
+
+                info.apps = listed
+                await _send(conn, 'apaext_account', info.to_push_result())
+            except Exception as exc:
+                debug(f'[manifest_push] OSS account push failed: {exc!r}')
+
+
+async def push_refresh(server: Any, user_id: str, source: str) -> None:
+    """
+    Push the refreshed app manifest to every open connection of ONE user.
+
+    Data first, signal second: ``push_account`` rebuilds and pushes the
+    account payload, then a ``shell:manifestRefresh`` event tells consumers
+    WHY the manifest moved.
+
+    Args:
+        server:  TaskServer instance (holds the connection registry).
+        user_id: The only user whose connections receive the push.
+        source:  Refresh reason ('app-build', 'app-publish', ...).
+    """
+    # -- Data: rebuilt account payload ---------------------------------------
+    await push_account(server, user_id)
+
+    # -- Signal: why the manifest moved ---------------------------------------
+    for conn in list(server._connections.values()):
+        info = getattr(conn, '_account_info', None)
+        if not info or info.userId == user_id:
+            continue
+        try:
+            await _send(conn, 'shell:manifestRefresh', {'source': source})
+        except Exception as exc:
+            debug(f'[manifest_push] manifestRefresh push failed: {exc!r}')

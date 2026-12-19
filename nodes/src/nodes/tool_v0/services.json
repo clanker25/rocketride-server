@@ -1,0 +1,43 @@
+{
+	"title": "v0 by Vercel",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_v0://",
+	"classType": ["tool"],
+	"capabilities": ["invoke", "experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_v0",
+	"prefix": "v0",
+	"icon": "vercel.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_v0",
+	"description": ["A component that connects to Vercel's v0 API to generate React + Tailwind CSS UI ", "components from natural-language prompts. Supports generate_ui (create a new component ", "from a description) and refine_ui (iterate on a previous generation with follow-up ", "instructions). Experimental: API availability and behavior may change. ", "The API key is the node's v0 connection's (Agent Connections), fetched when the pipeline starts."],
+	"tile": ["Tool: v0 UI Generation"],
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions: none. The key is the node's connection's
+	//		(see "credentials"), never its config's.
+	//
+	"propertyDefinitions": {
+		"v0.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": true,
+			"required": true
+		}
+	},
+	"properties": ["type"],
+	//
+	// Optional:
+	//		The fields of this node's v0 connection: its API key. They are
+	//		this node's own fields, defined above; beginGlobal reads them with
+	//		self.server.credentials('v0').
+	//
+	"credentials": {
+		"type": "v0",
+		"label": "v0",
+		"description": "The v0 API, with an API key.",
+		"properties": ["v0.apikey"]
+	}
+}

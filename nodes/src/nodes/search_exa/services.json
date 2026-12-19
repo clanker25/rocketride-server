@@ -1,0 +1,137 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Exa Search",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.search_exa://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["search"],
+	//
+	// Optional:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual pyhsical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	//		and is optional for most node
+	//
+	"path": "nodes.search_exa",
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "search",
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "exa.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/search_exa",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A direct Exa web search node.", "Accepts user questions and returns Exa's raw search JSON as the answer.", "The API key is the node's Exa connection's (Agent Connections); the node fetches its key when the pipeline starts."],
+	//
+	// Optional:
+	//		Tile text shown in the node card UI
+	//
+	"tile": ["Type: ${parameters.search_exa.type}", "Results: ${parameters.search_exa.numResults}"],
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["answers", "text"]
+	},
+	//
+	// Optional:
+	//		Local property definitions: the search knobs, each call's. The key
+	//		is the node's connection's (see "credentials"), never its config's.
+	//
+	"propertyDefinitions": {
+		"search_exa.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": true,
+			"required": true
+		},
+		"search_exa.type": {
+			"param": true,
+			"type": "string",
+			"title": "Search Type",
+			"default": "auto",
+			"enum": [
+				["auto", "Auto"],
+				["keyword", "Keyword"],
+				["neural", "Neural"]
+			]
+		},
+		"search_exa.numResults": {
+			"param": true,
+			"type": "integer",
+			"title": "Results",
+			"default": 5,
+			"minimum": 0,
+			"maximum": 20
+		},
+		"search_exa.includeHighlights": {
+			"param": false,
+			"type": "boolean",
+			"title": "Include Highlights",
+			"default": true
+		},
+		"search_exa.highlightChars": {
+			"param": true,
+			"type": "integer",
+			"title": "Highlight Chars",
+			"default": 600,
+			"minimum": 100,
+			"maximum": 4000
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in
+	//		order. The model and its context size are pinned: the chat base the
+	//		search client is built on reads them, and Exa has one search model.
+	//
+	"properties": ["search_exa.type", "search_exa.numResults", "search_exa.includeHighlights", "search_exa.highlightChars", { "name": "model", "type": "constant", "default": "exa-search" }, { "name": "modelTotalTokens", "type": "constant", "default": 16384 }],
+	//
+	// Optional:
+	//		The fields of this node's Exa connection: its API key. They are
+	//		this node's own fields, defined above; beginGlobal reads them with
+	//		self.server.credentials('exa').
+	//
+	"credentials": {
+		"type": "exa",
+		"label": "Exa",
+		"description": "The Exa API, with an API key.",
+		"properties": ["search_exa.apikey"]
+	}
+}

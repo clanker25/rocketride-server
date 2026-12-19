@@ -1,0 +1,118 @@
+# llm_gemini
+
+A RocketRide LLM node that connects Google Gemini models to a pipeline.
+
+## What it does
+
+Connects Google Gemini models to your pipeline. Used primarily as an `llm` invoke
+connection by agents and other nodes that need an LLM (`classType: llm`, capability
+`invoke`). Can also be used directly via lanes: text arriving on the `questions` lane is
+sent to the configured model and the generated text is emitted on the `answers` lane.
+
+Uses the **google-genai** library (`genai.Client`) against the Gemini Developer API.
+Prompts are sent with `client.models.generate_content` and the
+plain text response is returned. Token counts for budgeting are estimated locally at
+roughly 0.75 tokens per word: an approximation, not the model's native tokenizer.
+
+When you save the node configuration, it is checked against the node's schema. It no
+longer sends a probe request to Gemini: a connection's key is tested in Agent
+Connections.
+
+## Lanes
+
+| Lane in     | Lane out  | Description                                          |
+| ----------- | --------- | ---------------------------------------------------- |
+| `questions` | `answers` | Send a question directly, receive a generated answer |
+
+## Configuration
+
+Choose a model from the **Model** selector and choose a connection (see
+Authentication). Each listed model
+pins its model id, context window, and output limit, so most pipelines need no other
+settings. The default is **Gemini 3.1 Pro** (`models/gemini-3.1-pro-preview`).
+
+The model settings (the selector, a custom model id and its token limits) are per-call parameters: a pipeline can expose them in its `parameters` map, and each call then sends its own values to the same running node, which builds its client once from its connection and binds the call's values onto each request. A caller may choose the model and its limits; an LLM may not, through a tool call.
+
+### Models
+
+| Model | Model id | Context tokens | Output tokens |
+| ----- | -------- | -------------- | ------------- |
+| Gemini 3.1 Pro **(default)** | `models/gemini-3.1-pro-preview` | 1,048,576 | 65,536 |
+| Gemini 3.1 Flash Image Preview | `models/gemini-3.1-flash-image-preview` | 131,072 | 58,982 |
+| Gemini 3.1 Flash Lite | `models/gemini-3.1-flash-lite-preview` | 1,048,576 | 65,536 |
+| Gemini 3 Flash Preview | `models/gemini-3-flash-preview` | 1,048,576 | 65,536 |
+| Gemini 3 Pro Image Preview | `models/gemini-3-pro-image-preview` | 65,536 | 32,768 |
+| Gemini 2.5 Pro (deprecated) | `models/gemini-2.5-pro` | 1,048,576 | 65,536 |
+| Gemini 2.5 Flash (deprecated) | `models/gemini-2.5-flash` | 1,048,576 | 65,535 |
+| Gemini 2.5 Flash Lite (deprecated) | `models/gemini-2.5-flash-lite` | 1,048,576 | 65,535 |
+| Gemini 2.5 Flash Image | `models/gemini-2.5-flash-image` | 32,768 | 8,192 |
+| Gemini 3 Pro Preview (deprecated) | `models/gemini-3-pro-preview` | 1,048,576 | 65,536 |
+| Gemini 3 Pro Image (deprecated) | `models/gemini-3-pro-image` | 131,072 | 32,768 |
+| Gemini 2.0 Flash (deprecated) | `models/gemini-2.0-flash` | 1,048,576 | 65,535 |
+| Gemini 2.0 Flash Lite (deprecated) | `models/gemini-2.0-flash-lite` | 1,048,576 | 65,536 |
+| Google: Gemini 3.1 Pro Preview Custom Tools | `models/gemini-3.1-pro-preview-customtools` | 1,048,576 | 65,536 |
+| Google Gemini Flash Latest | `models/gemini-flash-latest` | 1,048,576 | 65,536 |
+| Google Gemini Pro Latest | `models/gemini-pro-latest` | 1,048,576 | 65,536 |
+| Google: Nano Banana 2 (Gemini 3.1 Flash Image) | `models/gemini-3.1-flash-image` | 131,072 | 32,768 |
+| Google: Gemini 3.1 Flash Lite | `models/gemini-3.1-flash-lite` | 1,048,576 | 65,536 |
+| Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image) | `models/gemini-3.1-flash-lite-image` | 65,536 | 58,982 |
+| Google: Gemini 3.5 Flash | `models/gemini-3.5-flash` | 1,048,576 | 65,536 |
+| Google: Gemini 3.5 Flash Lite | `models/gemini-3.5-flash-lite` | 1,048,576 | 65,536 |
+| Google: Gemini 3.6 Flash | `models/gemini-3.6-flash` | 1,048,576 | 65,536 |
+| Google: Gemini 3.7 Flash | `models/gemini-3.7-flash` | 1,048,576 | 65,536 |
+| Google: Gemini 3.8 Flash | `models/gemini-3.8-flash` | 1,048,576 | 65,536 |
+| Custom model | _(user-specified)_ | editable | editable |
+
+Models whose titles contain **Image** can generate images at the provider, but this node returns text only: it reads `response.text` and raises when a response carries no text, so it cannot emit a generated image. Models marked
+**(deprecated)** remain selectable for existing pipelines; move new pipelines to a
+current model, for example `models/gemini-3.1-pro-preview` in place of
+`models/gemini-3-pro-preview`, or `models/gemini-3.5-flash` in place of the 2.0 and
+2.5 Flash models.
+
+### Custom model
+
+Select **Custom model** to enter a Gemini model id such as `models/gemini-2.5-pro`,
+its combined input and output token limit, and its output token limit. The custom
+defaults are 1,114,112 total tokens and 65,536 output tokens; set both to the actual
+limits of the model you select.
+
+## Authentication
+
+The node has no `apikey` field and holds no key. Its service declares a `gemini`
+credential, so the key is the one held by an **Agent Connections** connection of the
+Google Gemini type: add one in Settings → Agent Connections with your Google AI
+Developer API key (create it in Google AI Studio), then choose it for the node (for
+yourself, your team or the workspace). The node fetches its key when the pipeline starts.
+A pipeline started with no connection
+chosen for the node is refused with `TASK_AUTH_REQUIRED` naming the node ("no
+connection chosen").
+
+Vertex AI is not used by this node; it targets the Gemini Developer API only.
+
+## Notes
+
+### Running the tests
+
+The node ships a `test` block in `services.json` that runs against a local test server
+with a mocked `google.genai`, so no real API key is required. Set `RR_MOCK` to
+`nodes/test/mocks`; the test sends "What is 2+2?" on `questions` (model
+`models/gemini-2.5-flash`) and expects `answers` to contain "Mock LLM response". Its
+`connection` is the Gemini connection the test adds to the keyring and chooses for the
+node, with a dummy key.
+
+<!-- ROCKETRIDE:GENERATED:PARAMS START -->
+<!-- Generated by nodes:docs-generate. Do not edit by hand. -->
+
+## Dependencies
+
+- `google-genai`
+- `google-api-core`
+- `google-auth`
+- `googleapis-common-protos`
+- `proto-plus`
+- `protobuf`
+
+## Source
+
+[<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true" style="vertical-align:-0.15em;margin-right:0.35em"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> View source](https://github.com/rocketride-org/rocketride-server/tree/develop/nodes/src/nodes/llm_gemini)
+<!-- ROCKETRIDE:GENERATED:PARAMS END -->

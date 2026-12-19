@@ -1,0 +1,58 @@
+{
+	"title": "Python",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_python://",
+	"classType": ["tool"],
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_python",
+	"prefix": "python",
+	"icon": "python.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_python",
+	"description": ["Executes Python code in a restricted in-process sandbox via exec().", "Only whitelisted modules can be imported. Dangerous builtins are removed.", "By default the code has no network, filesystem or subprocess access.", "For web calls use the HTTP Request node (tool_http_request). For code that needs network access or extra packages use the Daytona node (tool_daytona)."],
+	"tile": ["Tool: python.execute"],
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions. The server name is a pinned constant (the tool
+	//		namespace); the timeout is unset by default so the sandbox default applies.
+	//
+	"propertyDefinitions": {
+		"tool_python.serverName": {
+			"type": "constant",
+			"title": "Server name",
+			"description": "Not used: agents call the tool as <node id>.execute.",
+			"default": "python"
+		},
+		"tool_python.moduleName": {
+			"type": "string",
+			"title": "Module name",
+			"default": ""
+		},
+		"tool_python.timeout": {
+			"param": false,
+			"tool": false,
+			"type": "integer",
+			"title": "Execution timeout (seconds)",
+			"description": "Maximum seconds a script may run before it is killed. Leave unset for the sandbox default (20s); max is 1200s.",
+			"minimum": 1,
+			"maximum": 1200,
+			"optional": true
+		},
+		"tool_python.allowedModules": {
+			"param": false,
+			"tool": false,
+			"title": "Additional Allowed Modules",
+			"description": "Modules the agent is allowed to import, in addition to the built-in defaults (math, json, re, collections, datetime, etc.). This setting has no effect on RocketRide Cloud, where only the built-in defaults can be imported.",
+			"type": "array",
+			"optional": true,
+			"minItems": 0,
+			"items": {
+				"type": "object",
+				"properties": ["tool_python.moduleName"]
+			}
+		}
+	},
+	"properties": ["type", "tool_python.serverName", "tool_python.timeout", "tool_python.allowedModules"]
+}

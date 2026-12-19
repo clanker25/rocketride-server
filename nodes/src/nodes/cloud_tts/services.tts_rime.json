@@ -1,0 +1,227 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Text To Speech (Rime)",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.tts_rime://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["audio"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine. "experimental" marks this node as not yet production-ready.
+	//
+	"capabilities": ["experimental"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code. Shared with the OpenAI and
+	//		ElevenLabs registrations: all cloud TTS vendors run the same engine
+	//		code in nodes/cloud_tts and are dispatched by logicalType at runtime.
+	//
+	"path": "nodes.cloud_tts",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "tts_rime",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["Converts incoming text into speech using the Rime text-to-speech API.", "Calls the vendor API over HTTPS and emits MP3 bytes on the audio lane.", "Rime speakers are model-specific, so each model exposes its own curated speaker list; the API key is the node's Rime connection's (Agent Connections), which the node fetches when the pipeline starts."],
+	//
+	// Optional:
+	//	  The icon to display in the UI for this node
+	//
+	"icon": "rime.svg",
+	"documentation": "https://docs.rocketride.ai",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"text": ["audio"],
+		"documents": ["audio"],
+		"questions": ["audio"],
+		"answers": ["audio"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector; Rime rejects
+	//		an out-of-model speaker at request time, so each model carries its
+	//		own speaker enum (every one resolves to the "voice" key the shared
+	//		engine reads). Speakers are sourced from the live catalog and
+	//		maintained manually.
+	//
+	"propertyDefinitions": {
+		"tts_rime.apikey": {
+			"base": "llm.cloud.apikey",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"required": true
+		},
+		"tts_rime.coda.voice": {
+			"type": "string",
+			"title": "Speaker",
+			"description": "Rime voice for the Coda model.",
+			"param": true,
+			"default": "astra",
+			"enum": [
+				["astra", "Astra"],
+				["andromeda", "Andromeda"],
+				["arcade", "Arcade"],
+				["aurelio", "Aurelio"],
+				["bancroft", "Bancroft"],
+				["adeline", "Adeline"],
+				["alma", "Alma"],
+				["azura", "Azura"]
+			]
+		},
+		"tts_rime.arcana.voice": {
+			"type": "string",
+			"title": "Speaker",
+			"description": "Rime voice for the Arcana model.",
+			"param": true,
+			"default": "astra",
+			"enum": [
+				["astra", "Astra"],
+				["andromeda", "Andromeda"],
+				["arcade", "Arcade"],
+				["albion", "Albion"],
+				["andersen_johan", "Andersen Johan"],
+				["anderson_emily", "Anderson Emily"]
+			]
+		},
+		"tts_rime.mistv3.voice": {
+			"type": "string",
+			"title": "Speaker",
+			"description": "Rime voice for the Mist v3 model.",
+			"param": true,
+			"default": "astra",
+			"enum": [
+				["astra", "Astra"],
+				["alpine", "Alpine"],
+				["cove", "Cove"],
+				["cedar", "Cedar"],
+				["breeze", "Breeze"],
+				["blossom", "Blossom"],
+				["boulder", "Boulder"],
+				["brook", "Brook"]
+			]
+		},
+		"tts_rime.mistv2.voice": {
+			"type": "string",
+			"title": "Speaker",
+			"description": "Rime voice for the Mist v2 model.",
+			"param": false,
+			"default": "astra",
+			"enum": [
+				["astra", "Astra"],
+				["alpine", "Alpine"],
+				["abbie", "Abbie"],
+				["allison", "Allison"],
+				["amber", "Amber"],
+				["antoine", "Antoine"],
+				["bayou", "Bayou"],
+				["blaze", "Blaze"]
+			]
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "model",
+			"type": "string",
+			"title": "Model",
+			"description": "Rime TTS model",
+			"param": true,
+			"default": "coda",
+			"enum": {
+				"coda": {
+					"title": "Coda    - Flagship, best quality",
+					"properties": ["tts_rime.coda.voice"]
+				},
+				"arcana": {
+					"title": "Arcana  - Expressive, multilingual",
+					"properties": ["tts_rime.arcana.voice"]
+				},
+				"mistv3": {
+					"title": "Mist v3 - Lowest latency",
+					"properties": ["tts_rime.mistv3.voice"]
+				},
+				"mistv2": {
+					"title": "Mist v2 - Pronunciation control",
+					"properties": ["tts_rime.mistv2.voice"]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//		The field of this node's Rime connection: its API key, the node's
+	//		own field defined above on the shared LLM API key definition. The
+	//		node reads it with self.server.credentials('rime') when the pipeline
+	//		starts.
+	//
+	"credentials": {
+		"type": "rime",
+		"label": "Rime",
+		"description": "The Rime text-to-speech API, with an API key.",
+		"properties": ["tts_rime.apikey"]
+	},
+	//
+	// Optional:
+	//		Test configuration for automated node testing. "profiles" lists
+	//		values of the "model" selector. "connection" is the connection the
+	//		test adds to the keyring and chooses for the node: its secret
+	//		fields, as rrext_credentials create takes them (${NAME} reads the
+	//		environment).
+	//
+	"test": [
+		{
+			// No audio mock exists, so this runs only when a real key is present
+			// (ROCKETRIDE_TTS_RIME_KEY) and is skipped in CI otherwise.
+			"requires": ["ROCKETRIDE_TTS_RIME_KEY"],
+			"avoidMocks": true,
+			"connection": { "secretFields": { "apikey": "${ROCKETRIDE_TTS_RIME_KEY}" } },
+			"profiles": ["coda"],
+			"outputs": ["audio"],
+			"cases": [
+				{
+					"name": "Rime TTS returns audio",
+					"text": "Hello from RocketRide",
+					"expect": {
+						"audio": {
+							"notEmpty": true
+						}
+					}
+				}
+			]
+		}
+	]
+}

@@ -1,0 +1,72 @@
+{
+	"title": "Landing.ai Extract",
+	"version": "1.0.0",
+	"protocol": "rocketride.landing_ai_extract://",
+	"classType": ["data"],
+	"capabilities": [],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.landing_ai.extract",
+	"prefix": "landing_ai_extract",
+	"description": ["Extracts structured fields from parsed Markdown using Landing.ai ADE and a ", "JSON Schema you upload. Runs downstream of Landing.ai Parse, consuming the ", "Markdown it produces and emitting the extracted key-value data."],
+	"icon": "landing_ai.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/landing_ai/extract",
+	"lanes": {
+		"text": ["answers", "documents"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. Every leaf is shared and stored flat; the
+	//		key and the region are the node's connection's (see "credentials"),
+	//		never its config's.
+	//
+	"propertyDefinitions": {
+		"landing_ai.region": {
+			"type": "string",
+			"title": "Region",
+			"description": "The region whose Landing.ai API this connection uses.",
+			"default": "production",
+			"enum": [
+				["production", "US (production)"],
+				["eu", "EU (eu-west-1)"]
+			]
+		},
+		"landing_ai.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": true,
+			"required": false
+		},
+		"landing_ai_extract.schema_file": {
+			"type": "upload",
+			"title": "Extraction Schema (JSON Schema file)",
+			"description": "Upload a .json file describing the fields to extract. Supports the ADE x-alternativeNames and format keywords.",
+			"options": { "accept": ".json" },
+			"required": true
+		},
+		"landing_ai_extract.strict": {
+			"type": "boolean",
+			"title": "Strict",
+			"description": "Fail the extraction when the document does not match the schema, instead of returning partial results.",
+			"default": false,
+			"param": false
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["landing_ai_extract.schema_file", "landing_ai_extract.strict"],
+	//
+	// Optional:
+	//     The fields of this node's own landing_ai connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('landing_ai')
+	//
+	"credentials": {
+		"type": "landing_ai",
+		"label": "Landing.ai",
+		"description": "The Landing.ai Agentic Document Extraction (ADE) API of one region, with an API key.",
+		"properties": ["landing_ai.apikey", "landing_ai.region"]
+	}
+}

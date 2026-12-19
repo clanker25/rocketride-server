@@ -1,0 +1,86 @@
+{
+	"title": "CrewAI Subagent",
+	"version": "1.0.0",
+	"protocol": "rocketride.agent_crewai_subagent://",
+	"classType": ["crewai"],
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.agent_crewai.crewai_subagent",
+	"prefix": "agent",
+	"description": ["Managed CrewAI sub-agent. Must be wired into a CrewAI Manager via the crewai channel.", "Cannot be invoked directly, has no questions lane."],
+	"icon": "crewai.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/agent_crewai/crewai_subagent",
+	"invoke": {
+		"llm": {
+			"description": "LLM used by this sub-agent when delegated to",
+			"min": 0
+		},
+		"tool": {
+			"description": "Tools available to this sub-agent (via control-plane invoke)",
+			"min": 0
+		}
+	},
+	//
+	// Optional:
+	//		Local property definitions. Every field is stored flat; the CrewAI
+	//		Agent/Task fields are always declared.
+	//
+	"propertyDefinitions": {
+		"instructions": {
+			"param": true,
+			"tool": false,
+			"type": "array",
+			"title": "Instructions",
+			"description": "Additional instructions to guide this sub-agent when the Manager delegates to it.",
+			"item": { "name": "instruction", "type": "string", "format": "textarea" }
+		},
+		"role": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Role",
+			"description": "Sub-agent role name (e.g. 'Financial Analyst'). The Manager uses this name when routing delegation. Maps to CrewAI Agent(role=...).",
+			"default": "Specialist"
+		},
+		"goal": {
+			"param": false,
+			"tool": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "Goal",
+			"description": "What this sub-agent aims to achieve when delegated to. Maps to CrewAI Agent(goal=...).",
+			"default": ""
+		},
+		"backstory": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "Backstory",
+			"description": "Background context for this sub-agent's expertise. Helps the Manager and the sub-agent's own LLM reason about when it's the right choice. Maps to CrewAI Agent(backstory=...).",
+			"default": ""
+		},
+		"task_description": {
+			"param": true,
+			"type": "string",
+			"format": "textarea",
+			"title": "Task",
+			"description": "What this sub-agent does when delegated to by the Manager. The user's request is passed as additional context at run time. Maps to CrewAI Task(description=...).",
+			"default": ""
+		},
+		"expected_output": {
+			"param": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "Expected Output",
+			"description": "Description of the expected output format. Maps to CrewAI Task(expected_output=...).",
+			"default": ""
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["type", "instructions", "role", "goal", "backstory", "task_description", "expected_output"]
+}

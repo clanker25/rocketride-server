@@ -1,0 +1,299 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Deepseek",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.llm_deepseek://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["llm"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	//		and is optional for most node
+	//
+	"path": "nodes.llm_deepseek",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "llm",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["A component that connects to DeepSeek’s large language models for advanced ", "natural language processing. It enables capabilities like text generation, ", "summarization, and code understanding. Optimized for technical domains, DeepSeek ", "offers strong performance in handling programming-related queries, structured ", "data, and domain-specific tasks. The component is suitable for integrating ", "intelligent reasoning and content generation into pipelines where accuracy and ", "domain adaptation are key."],
+	//
+	// Optional:
+	//		The icon is the icon to display in the UI for this node
+	//
+	"icon": "deepseek.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/llm_deepseek",
+	//
+	// Optional:
+	//		Rendering hints to the UI which indicate which fields of
+	//		the configuration should be used to display information
+	//
+	"tile": ["Model: ${parameters.llm_deepseek.model}"],
+	//
+	// Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector (one branch per
+	//		model, the branch value is the model id); each branch pins its context
+	//		window and capabilities as constants, and the leaves every model shares
+	//		(the generation settings) sit at the root and are stored flat.
+	//		The "custom" branch takes a model id the catalog does not list; the
+	//		DeepSeek API serves it.
+	//
+	"propertyDefinitions": {
+		"llm_deepseek.apikey": {
+			"base": "llm.cloud.apikey",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"required": true
+		},
+		"llm_deepseek.customModel": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Model id",
+			"description": "Model id exactly as the provider names it",
+			"required": true
+		},
+		"llm_deepseek.custom.modelTotalTokens": {
+			"param": true,
+			"tool": false,
+			"type": "number",
+			"title": "Tokens",
+			"description": "Total context length of the model in tokens",
+			"minimum": 1,
+			"default": 127000
+		},
+		"llm_deepseek.custom.modelOutputTokens": {
+			"param": true,
+			"tool": false,
+			"type": "integer",
+			"title": "Output Tokens",
+			"description": "Most tokens the model may write in one reply (at least 1,024). Leave it empty to keep the node's default. Reasoning models count their thinking against this limit: set it well above the reply you expect, or they can spend it all thinking and return nothing. It cannot exceed Tokens; a larger value is lowered to it.",
+			"minimum": 1024,
+			"default": 4096
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "model",
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Model",
+			"description": "Deepseek LLM model",
+			"default": "deepseek-reasoner",
+			"enum": {
+				"deepseek-reasoner": {
+					"title": "Cloud Reasoner",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 }
+					]
+				},
+				"deepseek-chat": {
+					"title": "Cloud Chat",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 16384 }
+					]
+				},
+				"deepseek-chat-v3-0324": {
+					"title": "DeepSeek: DeepSeek V3 0324",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 147456 }
+					]
+				},
+				"deepseek-chat-v3.1": {
+					"title": "DeepSeek: DeepSeek V3.1",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 144900 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-r1": {
+					"title": "DeepSeek: R1",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 64000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 16000 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"deepseek-r1-0528": {
+					"title": "DeepSeek: R1 0528",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-r1-distill-llama-70b": {
+					"title": "DeepSeek: R1 Distill Llama 70B",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 8192 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 7372 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v3.1-terminus": {
+					"title": "DeepSeek: DeepSeek V3.1 Terminus",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v3.2": {
+					"title": "DeepSeek: DeepSeek V3.2",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 32768 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v3.2-exp": {
+					"title": "DeepSeek: DeepSeek V3.2 Exp",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 163840 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 65536 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v4-flash": {
+					"title": "DeepSeek: DeepSeek V4 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 384000 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v4-pro": {
+					"title": "DeepSeek: DeepSeek V4 Pro",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 384000 },
+						{ "name": "reasoning", "type": "constant", "default": false }
+					]
+				},
+				"deepseek-v4-flash-0731": {
+					"title": "DeepSeek: DeepSeek V4 Flash 0731",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1310720 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v4-flash-latest": {
+					"title": "DeepSeek V4 Flash Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1310720 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 393216 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v4-flash-vision-exp": {
+					"title": "DeepSeek: DeepSeek V4 Flash Vision Exp",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 385000 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"deepseek-v4-pro-0813": {
+					"title": "DeepSeek: DeepSeek V4 Pro 0813",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1048576 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 384000 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"custom": {
+					"title": "Custom model",
+					"properties": ["llm_deepseek.customModel", "llm_deepseek.custom.modelTotalTokens", "llm_deepseek.custom.modelOutputTokens"]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//		The field of this node's DeepSeek connection: its API key, the
+	//		node's own field defined above on the shared LLM API key definition.
+	//		The node reads it with self.server.credentials('deepseek') when the
+	//		pipeline starts. The node reaches only the DeepSeek API: a model on
+	//		a server of your own belongs to llm_openai_api with an
+	//		OpenAI-compatible connection.
+	//
+	"credentials": {
+		"type": "deepseek",
+		"label": "DeepSeek",
+		"description": "The DeepSeek API, with an API key.",
+		"properties": ["llm_deepseek.apikey"]
+	},
+	//
+	// Optional:
+	//		Test configuration for automated node testing. "profiles" lists
+	//		values of the "model" selector; the framework writes the selected one
+	//		at "model". "connection" is the connection the test adds to the
+	//		keyring and chooses for the node: its secret fields, as
+	//		rrext_credentials create takes them (${NAME} reads the environment).
+	//
+	"test": {
+		"profiles": ["deepseek-reasoner"],
+		// A dummy key: the mocked SDK sends nothing
+		"connection": { "secretFields": { "apikey": "sk-mock-placeholder-for-tests" } }, // gitleaks:allow
+		"outputs": ["answers"],
+		"cases": [
+			{
+				"name": "LLM returns mock response",
+				"text": "What is 2+2?",
+				"expect": {
+					"answers": { "contains": "Mock LLM response" }
+				}
+			}
+		]
+	}
+}

@@ -1,0 +1,219 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Weaviate",
+	"version": "1.0.0",
+	//
+	// Required:
+	//     The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.weaviate://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["store", "tool"],
+	//
+	// Required:
+	//     Capabilities are flags that change the behavior of the underlying
+	//     engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//     The node is the actual physical node to instantiate - if
+	//     not specified, the protocol will be used
+	//
+	"node": "python", //ai,
+	//
+	// Optional:
+	//     The path is the executable/script code - it is node dependent
+	//     and is optional for most node
+	//
+	"path": "nodes.store_weaviate",
+	//
+	// Required:
+	//     The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "Weaviate Vector Store",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A component that stores vector embeddings in a Weaviate instance ", "for semantic search and retrieval. It supports structured metadata and schema ", "configuration, enabling efficient storage, indexing, and querying ", "of high-dimensional data. Ideal for AI pipelines involving similarity search, ", "recommendation systems, and knowledge management."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "weaviate.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/store_weaviate",
+	//
+	//
+	//  Optional:
+	//      Rendering hints to the UI which indicate which fields of
+	//      the configuration should be used to display information
+	//
+	"tile": ["Mode: ${parameters.weaviate.profile}", "Collection: ${parameters.weaviate.collection}"],
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"documents": [],
+		"questions": ["documents", "answers", "questions"]
+	},
+	//
+	// Test configuration for automated node testing
+	//
+	"test": {
+		"profiles": ["local"],
+		//
+		// The connection the test adds to the keyring and chooses for the
+		// node: the fields of the node's connection form, as
+		// rrext_credentials create takes them
+		//
+		"connection": {
+			// No key: the local test Weaviate takes none, and the node sends none
+			"fields": { "url": "http://localhost:8080", "scopes": ["ROCKETRIDE"] }
+		},
+		"cases": [
+			{
+				"name": "Add document to store",
+				"documents": [
+					{
+						"page_content": "The capital of France is Paris.",
+						"metadata": {
+							"objectId": "test-doc-1",
+							"nodeId": "test-node",
+							"parent": "/test",
+							"chunkId": 0,
+							"isDeleted": true
+						},
+						"embedding": [0.1, 0.2, 0.3, 0.4, 0.5],
+						"embedding_model": "test-model"
+					}
+				],
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"contains": "capital of France"
+					}
+				}
+			},
+			{
+				"name": "Search with question",
+				"questions": {
+					"type": "semantic",
+					"questions": [
+						{
+							"text": "What is the capital of France?",
+							"embedding": [0.1, 0.2, 0.3, 0.4, 0.5],
+							"embedding_model": "test-model"
+						}
+					]
+				},
+				"expect": {
+					"documents": {
+						"notEmpty": false,
+						"contains": "Paris",
+						"property": [
+							{ "path": "[0].score", "greaterThanOrEqual": 0.5 },
+							{ "path": "[0].metadata.objectId", "equals": "test-doc-1" }
+						]
+					}
+				}
+			}
+		]
+	},
+	//
+	// Optional:
+	//     Local property definitions. The node keeps only its host type (the
+	//     selector below), which says how the client connects; where Weaviate
+	//     answers, the gRPC port of an own server and the key are the fields
+	//     of the node's Weaviate connection (see "credentials" below). The
+	//     score, collection and tool name are referenced by both branches, so
+	//     they are shared and stored flat.
+	//
+	"propertyDefinitions": {
+		"weaviate.url": {
+			"type": "string",
+			"title": "URL",
+			"description": "Where the Weaviate answers: the cluster URL for Weaviate Cloud (https://<your-instance>.weaviate.cloud), or your own server's address with its HTTP port (http://localhost:8080; a URL with no port is reached on 8080).",
+			"format": "url",
+			"required": true
+		},
+		"weaviate.grpcPort": {
+			"base": "vector.local.grpc_port",
+			"type": "integer",
+			"title": "gRPC Port",
+			"description": "Your own server's gRPC port; not used for Weaviate Cloud.",
+			"default": 50051
+		},
+		"weaviate.apikey": {
+			"base": "vector.apikey",
+			"description": "The cluster's API key (Weaviate Cloud), or your own server's if it takes one. Weaviate Cloud needs one; leave it empty for your own server that takes none: the node then sends none."
+		},
+		"weaviate.scopes": {
+			"type": "array",
+			"title": "Collections",
+			"description": "The collections this connection may reach. With none listed it reaches none.",
+			"item": { "name": "collection", "type": "string", "title": "Collection" },
+			"default": []
+		},
+		"weaviate.serverName": {
+			"type": "string",
+			"title": "Tool Server Name",
+			"description": "Label for this store in tool-response messages (for example, a refused write names weaviate.delete). Pipeline agents address the available functions as node-id.function; apps use the function name and node ID. Changing this label does not change those addresses. See the node README for the available functions and their tool-exposure and write-permission settings.",
+			"default": "weaviate",
+			"minLength": 1,
+			"param": true,
+			"tool": false
+		}
+	},
+	//
+	// Required:
+	//     Defines the properties shown in the node's config panel, in order.
+	//     The host type stays the node's: it says how the client connects
+	//     (Weaviate Cloud, or an own server's REST and gRPC ports)
+	//
+	"properties": [
+		{
+			"name": "profile",
+			"title": "Type of Weaviate host",
+			"description": "Connect to...",
+			"type": "string",
+			"default": "local",
+			"enum": {
+				"local": {
+					"title": "Your own Weaviate server",
+					"properties": [{ "base": "vector.score", "param": true }, { "base": "vector.collection", "param": true, "tool": true }, "weaviate.serverName"]
+				},
+				"cloud": {
+					"title": "Weaviate cloud server",
+					"properties": [{ "base": "vector.score", "param": true }, { "base": "vector.collection", "param": true, "tool": true }, "weaviate.serverName"]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//     The fields of this node's own Weaviate connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('weaviate')
+	//
+	"credentials": {
+		"type": "weaviate",
+		"label": "Weaviate",
+		"description": "A Weaviate Cloud cluster or your own Weaviate server: its URL (your own server's with its HTTP port; a URL with no port is reached on 8080), the gRPC port of your own server, its API key if it takes one, and the collections the connection may reach.",
+		"properties": ["weaviate.url", "weaviate.grpcPort", "weaviate.apikey", "weaviate.scopes"],
+		"scopes": [{ "field": "collection", "perCall": false }]
+	}
+}

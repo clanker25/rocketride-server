@@ -1,0 +1,184 @@
+{{- include "rocketride.validateSecrets" . }}
+{{- include "rocketride.validateScaleOut" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "rocketride.fullname" . }}-engine
+  labels:
+    {{- include "rocketride.labels" . | nindent 4 }}
+    app.kubernetes.io/component: engine
+spec:
+  {{- if not .Values.engine.autoscaling.enabled }}
+  replicas: {{ .Values.engine.replicaCount }}
+  {{- end }}
+  {{- if and (include "rocketride.engine.chartStore" .) .Values.engine.store.persistence.enabled }}
+  # A ReadWriteOnce store claim attaches to one node: the old pod lets go of it before the new one starts
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "rocketride.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: engine
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.engine.existingSecret }}
+        checksum/secret: {{ printf "%s:%s" .Values.engine.existingSecret (.Values.engine.existingSecretChecksum | default "") | sha256sum }}
+        {{- else }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.engine.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "rocketride.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: engine
+    spec:
+      {{- with .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "rocketride.serviceAccountName" . }}
+      securityContext:
+        {{- toYaml .Values.engine.podSecurityContext | nindent 8 }}
+      # Runs unpack the nodes they name into nodes/, so it is a writable copy of the image's.
+      # The engine cache is one too: every process takes its install.lock and records its install
+      # verdicts there, and the copy keeps the base constraints the image ships, so no pod compiles them again
+      initContainers:
+        - name: nodes
+          image: {{ include "rocketride.engine.image" . }}
+          imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
+          # Entries, not nodes/.: cp -a cannot set the times of the emptyDir root, which root owns
+          command: ['sh', '-c', 'cp -a /opt/rocketride/nodes/* /nodes/ && cp -a /opt/rocketride/cache/* /cache/']
+          securityContext:
+            {{- toYaml .Values.engine.securityContext | nindent 12 }}
+          # A namespace quota on cpu or memory refuses a pod whose init container sets none; devices stay with the engine
+          {{- with .Values.engine.resources }}
+          resources:
+            requests:
+              {{- toYaml (pick (.requests | default dict) "cpu" "memory") | nindent 14 }}
+            limits:
+              {{- toYaml (pick (.limits | default dict) "cpu" "memory") | nindent 14 }}
+          {{- end }}
+          volumeMounts:
+            - name: nodes
+              mountPath: /nodes
+            - name: cache
+              mountPath: /cache
+      containers:
+        - name: engine
+          image: {{ include "rocketride.engine.image" . }}
+          imagePullPolicy: {{ .Values.engine.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.engine.service.targetPort }}
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ include "rocketride.fullname" . }}-config
+            {{- if or .Values.engine.secrets .Values.engine.existingSecret }}
+            - secretRef:
+                name: {{ include "rocketride.secretName" . }}
+            {{- end }}
+          readinessProbe:
+            {{- toYaml .Values.engine.readinessProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.engine.livenessProbe | nindent 12 }}
+          startupProbe:
+            {{- toYaml .Values.engine.startupProbe | nindent 12 }}
+          resources:
+            {{- if .Values.engine.gpu.enabled }}
+            limits:
+              nvidia.com/gpu: {{ .Values.engine.gpu.count | quote }}
+              {{- with .Values.engine.resources.limits }}
+              {{- toYaml . | nindent 14 }}
+              {{- end }}
+            {{- if .Values.engine.resources.requests }}
+            requests:
+              {{- toYaml .Values.engine.resources.requests | nindent 14 }}
+            {{- end }}
+            {{- else }}
+            {{- toYaml .Values.engine.resources | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- toYaml .Values.engine.securityContext | nindent 12 }}
+          # The root filesystem is read-only: every folder the engine writes at run time is one of these
+          volumeMounts:
+            # The run-log spool, task homes, app build scratch
+            - name: tmp
+              mountPath: /tmp
+            - name: nodes
+              mountPath: /opt/rocketride/nodes
+            # Each run of the spawn runtime makes its own folder here, for its nodes and their packages
+            - name: envs
+              mountPath: /opt/rocketride/envs
+            # Every task's paths.base; the server refuses to start when it cannot write here
+            - name: data
+              mountPath: /opt/data
+            - name: cache
+              mountPath: /opt/rocketride/cache
+            # HOME: the saved connections (.rocketlib, lost with the pod unless engine.volumeMounts puts a
+            # persistent volume there), the uv and pip caches and the model caches runs download into
+            - name: home
+              mountPath: /home/rocketride
+            {{- if include "rocketride.engine.chartStore" . }}
+            # The account file store RR_STORE_URL names (engine.store)
+            - name: store
+              mountPath: {{ .Values.engine.store.mountPath }}
+            {{- end }}
+            {{- with .Values.engine.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: nodes
+          emptyDir: {}
+        - name: envs
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        - name: cache
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+        {{- if include "rocketride.engine.chartStore" . }}
+        - name: store
+          {{- if .Values.engine.store.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "rocketride.engine.storeClaimName" . }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        {{- with .Values.engine.volumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- if or .Values.engine.nodeSelector (and .Values.engine.gpu.enabled .Values.engine.gpu.nodeSelector) }}
+      nodeSelector:
+        {{- with .Values.engine.nodeSelector }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.engine.gpu.enabled }}
+        {{- with .Values.engine.gpu.nodeSelector }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- end }}
+      {{- end }}
+      {{- with .Values.engine.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if or .Values.engine.tolerations (and .Values.engine.gpu.enabled .Values.engine.gpu.tolerations) }}
+      tolerations:
+        {{- with .Values.engine.tolerations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- if .Values.engine.gpu.enabled }}
+        {{- with .Values.engine.gpu.tolerations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- end }}
+      {{- end }}

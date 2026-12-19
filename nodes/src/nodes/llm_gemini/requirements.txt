@@ -1,0 +1,12 @@
+# Plugin Gemini core
+# Below 3: google-genai 3 calls the Gemini API at /v1/ rather than /v1beta/, which this node has not
+# been moved to yet
+google-genai>=2,<3
+
+# Google deps
+google-api-core
+google-auth
+googleapis-common-protos
+proto-plus
+protobuf
+

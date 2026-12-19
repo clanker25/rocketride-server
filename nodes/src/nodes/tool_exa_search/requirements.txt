@@ -1,0 +1,2 @@
+# Exa search tool: HTTPS calls to the Exa API.
+httpx

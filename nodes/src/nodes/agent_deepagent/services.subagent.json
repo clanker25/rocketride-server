@@ -1,0 +1,62 @@
+{
+	"title": "Deep Agent Subagent",
+	"version": "1.0.0",
+	"protocol": "rocketride.agent_deepagent_subagent://",
+	"classType": ["deepagent"],
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.agent_deepagent.deepagent_subagent",
+	"prefix": "agent",
+	"description": ["Managed Deep Agent subagent. Must be wired into a Deep Agent node via the deepagent channel.", "Cannot be invoked directly, has no questions lane."],
+	"icon": "deepagent.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/agent_deepagent/deepagent_subagent",
+	"invoke": {
+		"llm": {
+			"description": "LLM used by this sub-agent when delegated to",
+			"min": 2
+		},
+		"tool": {
+			"description": "Tools available to this sub-agent (via control-plane invoke)",
+			"min": 0
+		}
+	},
+	//
+	// Optional:
+	//		Local property definitions. Every field is stored flat; the system
+	//		prompt and instructions are always declared.
+	//
+	"propertyDefinitions": {
+		"description": {
+			"param": true,
+			"tool": true,
+			"type": "string",
+			"format": "textarea",
+			"title": "Description",
+			"default": "",
+			"description": "The orchestrator reads this description to decide when to delegate to this sub-agent. Keep it specific and action-oriented, this is the only signal the orchestrator uses to pick a sub-agent."
+		},
+		"system_prompt": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "System prompt",
+			"default": "",
+			"description": "Instructions that define this sub-agent's role and behaviour. Leave blank to use the default."
+		},
+		"instructions": {
+			"param": true,
+			"tool": false,
+			"type": "array",
+			"title": "Instructions",
+			"description": "Additional instructions to guide this sub-agent. Each line is appended to the system prompt.",
+			"item": { "name": "instruction", "type": "string", "format": "textarea" }
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["type", "description", "system_prompt", "instructions"]
+}

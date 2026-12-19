@@ -1,0 +1,109 @@
+{
+	"title": "Pose Estimation",
+	"version": "1.0.0",
+	"protocol": "rocketride.pose_estimation://",
+	"classType": ["image"],
+	"capabilities": ["gpu", "experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.pose_estimation",
+	"prefix": "pose_estimation",
+	"description": ["Top-down human pose estimation using RTMPose (Apache-2.0) via the rtmlib ONNX wrapper. ", "RTMDet-nano performs person detection first, then RTMPose predicts 17 COCO keypoints per person crop. ", "Image or document in; annotated frame out with the per-person keypoint array attached to the document's metadata. ", "v1 is human-only (Sapiens deferred pending license review)."],
+	"icon": "pose-estimation.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/pose_estimation",
+	"tile": ["Model: ${parameters.pose_estimation.model}", "Max persons: ${parameters.pose_estimation.max_persons}"],
+	"lanes": {
+		"image": ["text", "image"]
+	},
+	"input": [
+		{
+			"lane": "image",
+			"description": "AVI image stream to run pose estimation on.",
+			"output": [
+				{
+					"lane": "image",
+					"description": "Annotated image as raw stream - skeleton + keypoint overlay."
+				},
+				{
+					"lane": "text",
+					"description": "JSON array of persons: [{label: 'person', box, keypoints: [{name, x, y, score}, ...]}]."
+				}
+			]
+		}
+	],
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector (one value per
+	//		RTMPose size, no branch-specific settings); the keypoint threshold
+	//		and the person cap are shared and stored flat.
+	//
+	"propertyDefinitions": {
+		"pose_estimation.threshold": {
+			"type": "number",
+			"title": "Keypoint score threshold",
+			"description": "Minimum per-keypoint confidence (0.0-1.0). Keypoints below this score are skipped when drawing the skeleton.",
+			"default": 0.3,
+			"minimum": 0.0,
+			"maximum": 1.0,
+			"param": false
+		},
+		"pose_estimation.max_persons": {
+			"type": "integer",
+			"title": "Max persons per frame",
+			"description": "Cap on persons retained per frame (sorted by detection score). Limits memory + compute on crowd scenes.",
+			"default": 10,
+			"minimum": 1,
+			"maximum": 200,
+			"param": true
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "model",
+			"title": "Model",
+			"type": "string",
+			"default": "rtmpose-medium",
+			"enum": {
+				"rtmpose-tiny": { "title": "RTMPose Tiny" },
+				"rtmpose-medium": { "title": "RTMPose Medium" },
+				"rtmpose-large": { "title": "RTMPose Large" }
+			}
+		},
+		"pose_estimation.threshold",
+		"pose_estimation.max_persons"
+	],
+	"test": {
+		"profiles": ["rtmpose-medium"],
+		"requiresHardware": { "cuda": { "vramGb": 3 }, "mps": { "ramGb": 4 }, "cpu": { "ramGb": 4 } },
+		"outputs": ["text"],
+		"timeout": 130,
+		"cases": [
+			{
+				"name": "Estimate human pose in a portrait",
+				"image": "images/einstein.jpg",
+				"expect": {
+					"text": { "notEmpty": true, "contains": "keypoints" }
+				}
+			}
+		]
+	},
+	"fulltest": {
+		"profiles": ["rtmpose-tiny", "rtmpose-medium", "rtmpose-large"],
+		"requiresHardware": { "cuda": { "vramGb": 1 }, "mps": { "ramGb": 4 }, "cpu": { "ramGb": 4 } },
+		"outputs": ["text"],
+		"timeout": 190,
+		"cases": [
+			{
+				"name": "Estimate human pose in a portrait",
+				"image": "images/einstein.jpg",
+				"expect": {
+					"text": { "notEmpty": true, "contains": "keypoints" }
+				}
+			}
+		]
+	}
+}

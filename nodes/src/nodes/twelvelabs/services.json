@@ -1,0 +1,66 @@
+{
+	"title": "TwelveLabs",
+	"version": "1.0.0",
+	"protocol": "rocketride.twelvelabs://",
+	"classType": ["video"],
+	"capabilities": [],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.twelvelabs",
+	"prefix": "twelvelabs",
+	"description": ["Sends a video to TwelveLabs along with instructions and returns the generated text response."],
+	"icon": "twelvelabs.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/twelvelabs",
+	"lanes": {
+		"video": ["text"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The instructions are each call's.
+	//
+	"propertyDefinitions": {
+		"twelvelabs.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": true,
+			"required": true
+		},
+		"twelvelabs.customEndpoint": {
+			"type": "string",
+			"title": "Custom endpoint (optional)",
+			"description": "The provider's API at another address: a self-hosted or private deployment, a regional endpoint, or an emulator, such as https://api.example.internal. Empty, the provider's usual endpoint. The connection's key is sent there.",
+			"format": "url"
+		},
+		"twelvelabs.caCertificate": {
+			"type": "string",
+			"title": "CA certificate (optional)",
+			"description": "The PEM certificate of the CA that issued the Custom endpoint's own certificate, for a private Twelve Labs deployment behind a private CA or with a self-signed certificate, used only with a Custom endpoint: with none the connection reaches the provider's usual endpoint and this is not used. It is trusted beside the usual trusted roots and the server's outbound CA, never instead of them. At most 64 KB.",
+			"format": "textarea",
+			"role": "ca"
+		},
+		"twelvelabs.instructions": {
+			"type": "array",
+			"title": "Instructions",
+			"description": "Instructions to guide TwelveLabs when analyzing the video.",
+			"param": true,
+			"default": [],
+			"items": {
+				"type": "string",
+				"format": "textarea"
+			}
+		}
+	},
+	"properties": ["type", "twelvelabs.instructions"],
+	//
+	// Optional:
+	//     The fields of this node's own twelvelabs connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('twelvelabs')
+	//
+	"credentials": {
+		"type": "twelvelabs",
+		"label": "TwelveLabs",
+		"description": "The TwelveLabs API, with an API key.",
+		"properties": ["twelvelabs.apikey", "twelvelabs.customEndpoint", "twelvelabs.caCertificate"]
+	}
+}

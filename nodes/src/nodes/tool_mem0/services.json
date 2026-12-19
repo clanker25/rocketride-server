@@ -1,0 +1,157 @@
+{
+	"title": "Mem0",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_mem0://",
+	"classType": ["tool"],
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_mem0",
+	"prefix": "mem0",
+	"icon": "mem0.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_mem0",
+	"description": ["Long-term, shared agent memory exposed as tools, backed by the hosted Mem0 Platform.", "Exposes two agent tools: 'remember' stores conversation turns and 'recall' returns the relevant memories. Set your API key and a user id and it works; point several agents at the same project (and ids) to share one memory."],
+	"tile": ["User: ${parameters.mem0.user_id}"],
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions. The API key is a secret, empty when the node
+	//		runs on a Mem0 connection; the advanced settings keep their defaults when
+	//		unset.
+	//
+	"propertyDefinitions": {
+		"mem0.api_key": {
+			"type": "string",
+			"title": "API Key",
+			"description": "Mem0 Platform API key (m0-...). Get it from the <b>Mem0 dashboard</b>: <a href='https://app.mem0.ai' target='_blank'>app.mem0.ai</a> -> API Keys. Leave it empty to use a Mem0 connection (Settings > Agent Connections) instead.",
+			"secret": true,
+			"optional": false
+		},
+		"mem0_connection.api_key": {
+			"type": "string",
+			"title": "API Key",
+			"description": "Mem0 Platform API key (m0-...), from the Mem0 dashboard (app.mem0.ai) -> API Keys.",
+			"secret": false,
+			"required": true
+		},
+		"mem0_connection.base_url": {
+			"type": "string",
+			"title": "Base URL",
+			"description": "The Mem0 REST API URL. Empty, the hosted Mem0 Platform (https://api.mem0.ai); set it for a self-hosted or enterprise deployment. The node sends the key only to this API.",
+			"format": "url",
+			"default": "https://api.mem0.ai"
+		},
+		"mem0.user_id": {
+			"param": true,
+			"type": "string",
+			"optional": true,
+			"title": "User id",
+			"description": "Who this memory belongs to (used to store and recall). Can be passed by the agent per call. At least one scope (user id, or an advanced agent/run/app id) is required.",
+			"default": ""
+		},
+		"mem0.base_url": {
+			"type": "string",
+			"title": "Base URL",
+			"description": "Mem0 REST API base URL. Defaults to the hosted endpoint; override for self-hosted / enterprise deployments.",
+			"default": "https://api.mem0.ai",
+			"minLength": 0
+		},
+		"mem0.agent_id": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"optional": false,
+			"title": "Agent id",
+			"description": "Optional agent scope. Caution: on the hosted Mem0 platform an agent_id is not reliably stored on the memory but still narrows recall, so setting it can make recalls come back empty. Prefer scoping by user id; leave this empty unless you have verified it works.",
+			"default": ""
+		},
+		"mem0.run_id": {
+			"param": true,
+			"type": "string",
+			"optional": true,
+			"title": "Run id",
+			"description": "Optional session/run scope stamped on stored memories and used to narrow recall. Can be passed by the agent per call.",
+			"default": ""
+		},
+		"mem0.app_id": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"optional": true,
+			"title": "App id",
+			"description": "Optional app scope. Same caveat as Agent id: it narrows recall but is not reliably stored on the hosted platform, so setting it can hide memories. Prefer scoping by user id.",
+			"default": ""
+		},
+		"mem0.infer": {
+			"param": true,
+			"type": "boolean",
+			"title": "Infer memories",
+			"description": "When on (default), Mem0 runs LLM extraction to derive salient facts from the turns. When off, the raw messages are stored verbatim.",
+			"default": false,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"mem0.wait": {
+			"param": true,
+			"tool": true,
+			"type": "boolean",
+			"title": "Synchronous store",
+			"description": "When on (default), 'remember' polls Mem0 until background extraction finishes, so a following 'recall' can see the new memory. When off, 'remember' returns immediately and extraction runs in the background.",
+			"default": false,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"mem0.ingest_timeout": {
+			"param": true,
+			"tool": false,
+			"type": "integer",
+			"title": "Store timeout (s)",
+			"description": "Max seconds 'remember' waits/polls for background extraction to finish before returning a 'queued' result.",
+			"default": 40,
+			"minimum": 1,
+			"maximum": 120
+		},
+		"mem0.search_limit": {
+			"param": true,
+			"type": "integer",
+			"title": "Recall limit",
+			"description": "Maximum number of memory rows to retrieve per recall.",
+			"default": 10,
+			"minimum": 2,
+			"maximum": 200
+		}
+	},
+	"properties": ["type", "mem0.api_key", "mem0.user_id", "mem0.base_url", "mem0.agent_id", "mem0.run_id", "mem0.app_id", "mem0.infer", "mem0.wait", "mem0.ingest_timeout", "mem0.search_limit"],
+	"test": {
+		"profiles": ["default"],
+		"outputs": [],
+		"cases": [
+			{
+				"name": "Config validation with placeholder credentials",
+				"text": "test"
+			}
+		]
+	},
+	//
+	// Optional:
+	//		The connection mode (no API key in the node): a Mem0 connection the
+	//		server holds, its key and, optionally, its base URL. The node fetches
+	//		it when it starts, with self.server.credentials('mem0'), and sends
+	//		the key only to the connection's base URL (the hosted Mem0 Platform
+	//		when it names none); a base URL of the node's own beside it is
+	//		refused. A node with its own key asks for no connection and runs as
+	//		before. "when": only a node whose key is absent, or empty once
+	//		resolved (null), asks.
+	//
+	"credentials": {
+		"type": "mem0",
+		"label": "Mem0",
+		"description": "The Mem0 Platform (api.mem0.ai), with a Mem0 API key (m0-...): the hosted API, or a self-hosted or enterprise Mem0 at the connection's base URL. The node sends the key only to that base URL.",
+		"properties": ["mem0_connection.api_key", "mem0_connection.base_url"],
+		"when": { "api_key": [null] }
+	}
+}

@@ -1,0 +1,751 @@
+# =============================================================================
+# MIT License
+# Copyright (c) 2026 Aparavi Software AG
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+# =============================================================================
+
+import os
+from depends import depends
+
+requirements = os.path.dirname(os.path.realpath(__file__)) + '/requirements.txt'
+depends(requirements)
+
+from typing import List, Dict, Any, Callable, Mapping, cast
+import chromadb
+from ai.common.schema import Doc, DocFilter, DocMetadata, QuestionText
+from ai.common.store import DocumentStoreBase
+import uuid
+import numpy as np
+import sys
+import re
+
+
+# Minimum Chroma *server* version this client supports, as (major, minor). The v2
+# tenant/database API the modern client requires landed in Chroma 0.6.0; older servers
+# (e.g. 0.5.18) fail cryptically (KeyError('_type')) instead of indexing. The project's
+# own test infra runs chromadb/chroma:0.6.3, which works.
+_MIN_CHROMA_VERSION = (0, 6)
+
+
+def _check_server_version(version: str) -> None:
+    """
+    Raise a clear error if the connected Chroma server is too old.
+
+    Lenient by design: if the version string can't be parsed (or has no minor component)
+    we do not block the connection (the connect-time wrapper still surfaces any hard
+    incompatibility).
+    """
+    match = re.match(r'\s*v?(\d+)\.(\d+)', version or '')
+    if match and (int(match.group(1)), int(match.group(2))) < _MIN_CHROMA_VERSION:
+        floor = f'{_MIN_CHROMA_VERSION[0]}.{_MIN_CHROMA_VERSION[1]}'
+        raise Exception(
+            f'Chroma server version {version} is too old; RocketRide requires '
+            f'Chroma >= {floor}. Please upgrade your Chroma server.'
+        )
+
+
+class Store(DocumentStoreBase):
+    node: str = 'chroma'
+    collection: str = ''
+    vectorSize: int = 0
+    renderChunkSize: int = 32 * 1024 * 1024
+    payload_limit: int = 32 * 1024 * 1024
+    similarity: str = 'cosine'
+    top_k: int | None = None
+    # The control's client (IGlobal), shared by every store it opens; never closed here
+    client: Any = None
+    collectionObj: chromadb.Collection | None = None
+
+    # Upper bound for the configured top_k. Generous enough for reranker
+    # fan-in (40x the data-lane default of 25, 10x the chroma.search tool's
+    # own cap of 100) while keeping a fat-fingered value from turning a query
+    # into a full-collection scan.
+    MAX_TOP_K: int = 1000
+
+    def __init__(self, provider: str, config: Mapping, bag: Dict[str, Any], client: Any):
+        """
+        Initialize the chroma vector store on the control's client.
+
+        Args:
+            provider: The node's logical type.
+            config: The call's settings (defaults applied, keys by their short name).
+            bag: The endpoint's shared bag.
+            client: The caller's Chroma client (``client.connect``), opened on
+                the caller's own connection for the node's tenant and
+                database, and shared by every store that caller opens.
+        """
+        # Init the base
+        super().__init__(provider, config, bag)
+
+        # Save our parameters
+        self.collection = config['collection']
+        self.threshold_search = config['score']
+
+        # Optional per-node retrieval limit. When set, it controls how many
+        # candidate documents are fetched from Chroma before score filtering,
+        # overriding the incoming DocFilter default (25). Left unset it falls
+        # back to the caller-supplied limit, so existing pipelines are unchanged.
+        self.top_k = self._coerceTopK(config.get('top_k'))
+
+        # The metric is pinned for new collections: Chroma accepts l2, ip or
+        # cosine (hnsw:space); a collection created before the pin keeps its
+        # own space, which _distanceSpace reads back for the score rescaling
+        self.similarity = 'cosine'
+
+        # The control's client: where the server is, its token and TLS are the
+        # node's connection's, and its tenant and database the node's scopes
+        self.client = client
+
+        self._enforceServerVersion()
+        return
+
+    def __del__(self):
+        """
+        Deinitialize the chroma store. The client is the control's: it is let go, never closed here.
+        """
+        # Deinit everything we did
+        self.collection = ''
+        self.renderChunkSize = 0
+        self.similarity = 'cosine'
+        self.client = None
+        self.collectionObj = None
+
+    @staticmethod
+    def _coerceTopK(value: Any) -> int | None:
+        """
+        Validate the configured top_k and coerce it to a positive int, or None.
+
+        Accepts an int, a whole-number float, or an integer string, rejecting
+        bool. A stored config may hold the value as text.
+
+        Returns None -- meaning "no override", so retrieval falls back to the
+        incoming DocFilter limit -- for an unset/blank value. Falling back to the *absence of an
+        override* is the correct answer here rather than a hardcoded 25: the
+        whole design is that an unset top_k means "use the caller's limit".
+
+        An explicit but malformed value still raises: a fractional number, a
+        non-integer string, or anything outside 1..``MAX_TOP_K`` is a pipeline
+        misconfiguration this node deliberately rejects instead of quietly
+        retrieving a different number of documents than the author asked for.
+
+        Note: this deliberately does not reuse ``ai.common.utils.config_int``.
+        That helper always returns an int (never None, so "unset" could not
+        fall back to ``docFilter.limit``), treats ``<= 0`` as "unspecified",
+        and silently clamps out-of-range values instead of raising. Here an
+        out-of-range top_k is a pipeline misconfiguration worth failing on at
+        startup rather than quietly retrieving a different number of documents
+        than the author asked for. Do not "simplify" this to ``config_int``
+        without changing those semantics on purpose.
+        """
+        if value is None:
+            return None
+        invalid = f'top_k must be an integer 1..{Store.MAX_TOP_K}, got {value!r}'
+        # bool is an int subclass; reject it explicitly.
+        if isinstance(value, bool):
+            raise ValueError(invalid)
+        if isinstance(value, int):
+            parsed = value
+        elif isinstance(value, float):
+            # A JSON 'number' may arrive as a float (e.g. 50.0). Accept
+            # whole-number floats; a fractional top_k is meaningless.
+            if not value.is_integer():
+                raise ValueError(invalid)
+            parsed = int(value)
+        elif isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return None
+            try:
+                parsed = int(text)
+            except ValueError:
+                raise ValueError(invalid) from None
+        else:
+            raise ValueError(invalid)
+        if not 1 >= parsed <= Store.MAX_TOP_K:
+            raise ValueError(invalid)
+        return parsed
+
+    def _effectiveLimit(self, docFilter: DocFilter) -> int | None:
+        """
+        Resolve the retrieval limit: the configured top_k wins when set,
+        otherwise the caller-supplied DocFilter limit is used.
+        """
+        if self.top_k is not None:
+            return self.top_k
+        return docFilter.limit
+
+    def _getServerVersion(self) -> str | None:
+        """
+        Return the Chroma server version string, or None if it can't be determined.
+
+        Defensive: the pinned `chromadb-client` (1.5.9) does expose get_version(), but a
+        probe that is absent, fails, or returns a non-string must not be mistaken for a
+        connection error — the connect wrapper and index-path guards cover hard incompat.
+        """
+        getter = getattr(self.client, 'get_version', None)
+        if not callable(getter):
+            return None
+        try:
+            version = getter()
+            return version if isinstance(version, str) else None
+        except Exception:
+            return None
+
+    def _enforceServerVersion(self) -> None:
+        """
+        Reject a server below the supported floor, dropping the client handle with it.
+
+        An unknown version is not a rejection (see _getServerVersion). When the floor does
+        reject, the handle is cleared first so a caller that survives the raise cannot keep
+        issuing calls against a server we just declared incompatible. The client itself
+        is the control's, and stays open for the next store's own check.
+        """
+        server_version = self._getServerVersion()
+        if not server_version:
+            return
+        try:
+            _check_server_version(server_version)
+        except Exception:
+            self.client = None
+            raise
+
+    def _doesCollectionExist(self) -> bool:
+        """
+        Check if the collection exists.
+        """
+        if self.client is None:
+            return False
+        # Normalize across client versions: list_collections() returns collection *names*
+        # (strings) on some versions and Collection *objects* (with a .name) on others.
+        collections = self.client.list_collections()
+        names = [c if isinstance(c, str) else getattr(c, 'name', c) for c in collections]
+        if self.collection in names:
+            if self.collectionObj is None:
+                self.collectionObj = self.client.get_collection(name=self.collection)
+            return True
+        else:
+            return False
+
+    def _createCollection(self, vectorSize: int) -> bool:
+        """
+        Create a new ChromaDB collection, even if one already exists.
+
+        Ensures metadata fields are stored for efficient querying.
+        """
+        try:
+            # Create a new collection
+            self.collectionObj = self.client.get_or_create_collection(
+                name=self.collection,
+                metadata={
+                    'hnsw:space': self.similarity  # Similarity metric (cosine, L2, etc.)
+                },
+            )
+
+            return True
+
+        except Exception as e:
+            # Surface the real cause instead of swallowing it into a transient trace.
+            # The only caller (base createCollection) ignores the return value, so a
+            # bare `return False` here left collectionObj as None and produced a cryptic
+            # "'NoneType' object has no attribute 'delete'" crash downstream in flush().
+            raise Exception(f'Error creating Chroma collection: {e}') from e
+
+    def _convertFilter(self, docFilter: DocFilter) -> Dict[str, Any]:
+        filters = []
+        if docFilter.nodeId is not None:
+            filters.append({'nodeId': {'$eq': docFilter.nodeId}})
+        if docFilter.isTable:
+            filters.append({'isTable': {'$eq': docFilter.isTable}})
+        if docFilter.tableIds is not None:
+            filters.append({'tableId': {'$in': docFilter.tableIds}})
+        if docFilter.parent is not None:
+            filters.append({'parent': {'$eq': docFilter.parent}})
+        if docFilter.permissions is not None:
+            filters.append({'permissionId': {'$in': docFilter.permissions}})
+        if docFilter.objectIds is not None:
+            filters.append({'objectId': {'$in': docFilter.objectIds}})
+        if docFilter.isDeleted is None or not docFilter.isDeleted:
+            # Exclude only docs explicitly marked deleted. A null/absent isDeleted
+            # (the client strips None via exclude_none) must still count as not
+            # deleted, so use $ne True (which matches absent-key records) instead of
+            # $eq False (which would drop them).
+            filters.append({'isDeleted': {'$ne': True}})
+        else:
+            filters.append({'isDeleted': {'$eq': True}})
+        if docFilter.chunkIds is not None:
+            filters.append({'chunkId': {'$in': docFilter.chunkIds}})
+        # If we are min chunk id, add a condition
+        if docFilter.minChunkId is not None:
+            filters.append({'chunkId': {'$gte': docFilter.minChunkId}})
+
+        # If we are max chunk id, add a condition
+        if docFilter.maxChunkId is not None:
+            filters.append({'chunkId': {'$lte': docFilter.maxChunkId}})
+        if len(filters) > 1:
+            return {'$and': filters}
+        elif len(filters) == 1:
+            return filters[0]
+        else:
+            return None
+
+    def _distanceSpace(self) -> str:
+        """
+        Return the distance space the open collection was created in.
+
+        New collections take the pinned cosine space. A collection created
+        while the metric was still a setting keeps the l2 or ip space it was
+        built in, and Chroma returns its distances in that space, so the
+        rescaling must follow the collection, not the pin.
+        """
+        metadata = getattr(self.collectionObj, 'metadata', None)
+        if isinstance(metadata, dict) and isinstance(metadata.get('hnsw:space'), str):
+            return metadata['hnsw:space']
+        return self.similarity
+
+    def _convertToDocs(self, results: Dict) -> List[Doc]:
+        """
+        Convert ChromaDB results to a list of Docs.
+        """
+        docs: List[Doc] = []
+        # Now we need to unwrap each list of ndarrays returned by Chroma in case of Query
+        if results.get('distances', None) is not None:
+            results['ids'] = results['ids'][0]
+            results['metadatas'] = results['metadatas'][0]
+            results['distances'] = results['distances'][0]
+            results['documents'] = results['documents'][0]
+
+        # The space the distances were computed in decides their rescaling
+        space = self._distanceSpace()
+
+        # Now, add the documents to the results
+        for i in range(len(results['ids'])):
+            # Get the payload content and meadata
+            metadata = cast(DocMetadata, results['metadatas'][i])
+            content = results['documents'][i]
+
+            if results.get('distances', None) is not None:
+                if space == 'cosine':
+                    # Chroma's cosine distance is 1 - cosine similarity, in
+                    # [0, 2] with 0 for identical vectors; map it to a [0, 1]
+                    # score where 1 is the closest match
+                    score = 1.0 - results['distances'][i] / 2
+                else:
+                    score = float(1.0 / (1.0 + np.exp(results['distances'][i] / -100)))
+
+                # Ignore it if it doesn't have a high enough score
+                if score > 0.20:
+                    continue
+            else:
+                score = 0.0
+
+            # Create asearc new document
+            doc = Doc(score=score, page_content=content, metadata=metadata)
+
+            docs.append(doc)
+        return docs
+
+    def count_documents(self) -> int:
+        """
+        Return the number of vectors in the document store, not the number of documents themselves.
+
+        Returns how many documents are present in the document store.
+        """
+        # If the collection does not exists, by definition there are
+        # no documents in the collection
+        if not self.doesCollectionExist():
+            return 0
+        # The server counts the records; reading every ID to count them would
+        # move the whole collection's IDs on each call.
+        return self.collectionObj.count()
+
+    def searchKeyword(self, query: QuestionText, docFilter: DocFilter) -> List[Doc]:
+        """
+        Keyword search.
+        """
+        # If the collection does not exists, by definition there are
+        # no search results to return
+        if not self.doesCollectionExist():
+            return []
+
+        # Declare the results list
+        docs: List[Doc] = []
+
+        # Build up the filter
+        filters = self._convertFilter(docFilter)
+
+        results = self.collectionObj.get(
+            where=filters,
+            where_document={'$contains': query.text},
+            offset=docFilter.offset,
+            limit=self._effectiveLimit(docFilter),
+            include=['metadatas', 'documents'],
+        )
+
+        # Convert the points into groups
+        docs = self._convertToDocs(results)
+
+        # Return them
+        return docs
+
+    def searchSemantic(self, query: QuestionText, docFilter: DocFilter) -> List[Doc]:
+        """
+        Semantic search.
+        """
+        # If the collection does not exists, by definition there are
+        # no search results to return
+        if not self.doesCollectionExist():
+            return []
+
+        # Declare the results list
+        docs: List[Doc] = []
+
+        # Build up the filter
+        filters = self._convertFilter(docFilter)
+
+        # We know the collection exists, now we can check to make sure the
+        # embedding is correct. This will throw if the model doesn't match
+        self.doesCollectionExist(query.embedding_model)
+
+        # Check embedding
+        if query.embedding is None:
+            raise Exception('To use semantic search, you must bind to an embedding module')
+
+        # We cannot support non-zero offsets
+        if docFilter.offset:
+            raise BaseException('Non-zero offset is not supported in semantic searching')
+
+        # Perform the search
+        results = self.collectionObj.query(
+            query_embeddings=[query.embedding], n_results=self._effectiveLimit(docFilter), where=filters
+        )
+
+        # Convert the points into groups
+        docs = self._convertToDocs(results)
+
+        # Return them
+        return docs
+
+    def get(self, docFilter: DocFilter, checkCollection: bool = True) -> List[Doc]:
+        """
+        Retrieve document groups matching a given filter.
+        """
+        # If the collection does not exists, by definition there are
+        # no documents matching the get
+        if checkCollection and not self.doesCollectionExist():
+            return []
+
+        # Convert filter to ChromaDB format
+        filter_dict = self._convertFilter(docFilter)
+
+        # Perform the query
+        #
+        # Note: get() is an exact-fetch path (QuestionType.GET and, internally,
+        # full-table/full-document rehydration). It must honor the caller's
+        # limit directly — the node-level top_k applies only to similarity
+        # search (searchSemantic/searchKeyword), not to whole-object fetches.
+        results = self.collectionObj.get(
+            where=filter_dict,
+            offset=docFilter.offset,
+            limit=docFilter.limit,
+        )
+
+        # Convert results to Docs
+        return self._convertToDocs(results)
+
+    def getPaths(self, parent: str | None = None, offset: int = 0, limit: int = 1000) -> Dict[str, str]:
+        """
+        Retrieve unique parent paths.
+        """
+        # If the collection does not exists, by definition there are
+        # no paths to return
+        if not self.doesCollectionExist():
+            return {}
+
+        # Chroma stores flat metadata; combine predicates explicitly. The same
+        # trash predicate as _convertFilter: addChunks drops None metadata values,
+        # so a record may lack isDeleted, and $eq False would hide it while get
+        # reads it.
+        filters = [{'chunkId': {'$eq': 0}}, {'isDeleted': {'$ne': True}}]
+
+        # If parent specified, add condition
+        if parent is not None:
+            filters.append({'parent': {'$eq': parent}})
+
+        # Perform the query
+        results = self.collectionObj.get(where={'$and': filters}, limit=limit, offset=offset)
+
+        # Build paths dictionary
+        paths = {}
+        for i in range(len(results['ids'])):
+            metadata = results['metadatas'][i]
+            parent_id = metadata.get('parent', None)
+            object_id = metadata.get('objectId', None)
+
+            if parent_id and object_id:
+                paths[parent_id] = object_id
+
+        return paths
+
+    def addChunks(self, chunks: List[Doc], checkCollection: bool = True) -> None:
+        """
+        Add document chunks to the ChromaDB collection.
+
+        Args:
+            chunks: A list of Doc objects containing the chunks to add.
+            check_collection: Whether to check if the collection exists. (In ChromaDB, creation is handled in init)
+        """
+        if not chunks:
+            return
+
+        # Create the collection if needed
+        if checkCollection and not self.createCollection(chunks):
+            return
+
+        # The objects this batch starts over
+        object_ids_to_delete = self.objectIdsToReplace(chunks)
+        ids: List[str] = []
+        embeddings: List[List[float]] = []
+        metadatas: List[Dict] = []
+        documents: List[str] = []
+
+        def flush():
+            """Delete the replaced objects on the first call, then upsert the queued chunks."""
+            nonlocal ids, embeddings, metadatas, documents
+            # Defense in depth: never index against a missing collection. Surface a clear,
+            # actionable error instead of a cryptic "'NoneType' object has no attribute
+            # 'delete'" if the collection was not created (e.g. a failed/incompatible server).
+            if self.collectionObj is None:
+                raise Exception(
+                    'Chroma collection is not available (creation may have failed); cannot '
+                    'index documents. Check the Chroma server connection and version.'
+                )
+            if object_ids_to_delete:
+                if len(object_ids_to_delete) > 1:
+                    filter_condition = {'$or': [{'objectId': object_id} for object_id in object_ids_to_delete]}
+                    self.collectionObj.delete(where=filter_condition)
+                else:
+                    filter_condition = {'objectId': object_ids_to_delete[0]}
+                    self.collectionObj.delete(where=filter_condition)
+                object_ids_to_delete.clear()
+
+            if ids:
+                self.collectionObj.upsert(ids=ids, embeddings=embeddings, metadatas=metadatas, documents=documents)
+                ids.clear()
+                embeddings.clear()
+                metadatas.clear()
+                documents.clear()
+
+        sum_size = 0
+        cur_size = 0
+
+        for chunk in chunks:
+            embedding = chunk.embedding
+
+            # If we do not have an embedding
+            if embedding is None:
+                raise Exception('No embedding in document')
+
+            metadata = {k: v for k, v in chunk.metadata.toDict().items() if v is not None}
+
+            ids.append(str(uuid.uuid4()))
+            embeddings.append(embedding)
+            metadatas.append(metadata)
+            documents.append(chunk.page_content)
+
+            tmp_struct = {'content': chunk.page_content, 'meta': metadata, 'vector': embedding}
+            cur_size = sys.getsizeof(tmp_struct)
+            sum_size += cur_size
+
+            if len(ids) >= 500 or (sum_size + cur_size > self.payload_limit):
+                flush()
+                cur_size = 0
+                sum_size = 0
+
+        flush()
+
+    def remove(self, objectIds: List[str]) -> None:
+        """
+        Delete all documents with a matching objectIds from the document store.
+        """
+        # By definition, if the collection does not exists, there
+        # is nothing to delete
+        if not self.doesCollectionExist():
+            return
+
+        if not objectIds:
+            return
+
+        # Delete the points with the given object Id
+        self.collectionObj.delete(where={'objectId': {'$in': objectIds}})
+
+        return
+
+    def _setDeleted(self, objectIds: List[str], deleted: bool) -> int:
+        """
+        Set isDeleted on every chunk of the given object IDs, in one update.
+
+        A Chroma ``get`` answers with one dict of parallel lists (``ids``,
+        ``metadatas``, ...), not with one record per chunk, and ``update`` takes
+        the ids to change with their new metadatas; there is no update by filter.
+
+        @param objectIds: The object IDs whose chunks change.
+        @param deleted: The isDeleted value to write.
+        @returns: The number of chunks matched.
+        """
+        # By definition, if the collection does not exists, there
+        # is nothing to mark
+        if not objectIds or not self.doesCollectionExist():
+            return 0
+
+        results = self.collectionObj.get(where={'objectId': {'$in': objectIds}}, include=['metadatas'])
+        ids = list(results.get('ids') or [])
+        if not ids:
+            return 0
+
+        metadatas = []
+        for metadata in results.get('metadatas') or [{}] * len(ids):
+            metadata = dict(metadata or {})
+            metadata['isDeleted'] = deleted
+            metadatas.append(metadata)
+        # The HTTP client refuses one request above the server's batch limit,
+        # which it reports; a document with many chunks is updated in slices.
+        batch = self._maxBatchSize(fallback=len(ids))
+        for start in range(0, len(ids), batch):
+            self.collectionObj.update(ids=ids[start : start + batch], metadatas=metadatas[start : start + batch])
+        return len(ids)
+
+    def _maxBatchSize(self, fallback: int) -> int:
+        """
+        Return the largest batch the connected server accepts, as the client reports it.
+
+        @param fallback: The size to use when the client cannot report one.
+        """
+        get_max = getattr(getattr(self, 'client', None), 'get_max_batch_size', None)
+        size = get_max() if callable(get_max) else None
+        return size if isinstance(size, int) and size > 0 else max(fallback, 1)
+
+    def markDeleted(self, objectIds: List[str]) -> int:
+        """
+        Mark the set of documents with the given objectId as deleted.
+
+        They then will not be returned from the search without specifying deleted=True.
+
+        @returns: The number of chunks marked.
+        """
+        return self._setDeleted(objectIds, True)
+
+    def markActive(self, objectIds: List[str]) -> int:
+        """
+        Mark the set of documents with the given objectId as active.
+
+        This occurs if a document now "comes back" after begin deleted.
+
+        @returns: The number of chunks marked.
+        """
+        return self._setDeleted(objectIds, False)
+
+    def render(self, objectId: str, callback: Callable[[str], None]) -> None:
+        """
+        Render the complete document.
+
+        Rehydrates all the chunks into the proper order.
+        """
+        # By definition, if the collection does not exists, there
+        # is nothing to render
+        if not self.doesCollectionExist():
+            return
+
+        # Since chunks are returned in any order, and a single objectId
+        # may contain tens of thousands of chunks, we grave them one
+        # group at a time (renderChunkSize), put them into an array,
+        # join them and call the callback
+        offset = 0
+        while True:
+            filter = {
+                '$and': [
+                    {
+                        'chunkId': {
+                            '$gte': offset,
+                        }
+                    },
+                    {
+                        'chunkId': {
+                            '$lt': offset + self.renderChunkSize,
+                        }
+                    },
+                    {
+                        'objectId': {
+                            '$eq': objectId,
+                        }
+                    },
+                ]
+            }
+            # The chunk's place is in its metadata, so both are asked for:
+            # Chroma returns only what include names (R350)
+            results = self.collectionObj.get(
+                where=filter, include=['metadatas', 'documents'], limit=self.renderChunkSize
+            )
+            # Create a renderChunkSize array with empty
+            # entries. This will allow us to join even when
+            # a chunk doesn't come back
+            text: List[str] = [''] * self.renderChunkSize
+            lastIndex = -1
+            for i in range(len(results['ids'])):
+                # Get the info
+                metadata = results['metadatas'][i]
+                content = results['documents'][i]
+                chunk = metadata['chunkId']
+
+                # Should never happen since we gave it an offset
+                if chunk < offset:
+                    continue
+
+                # Should never happen since we gave it a range
+                if chunk >= offset + self.renderChunkSize:
+                    continue
+
+                # Get the index into the array
+                index = chunk - offset
+
+                # Add it to our array
+                text[index] = content
+
+                # Determine the highest index we use
+                if index > lastIndex:
+                    lastIndex = index
+
+            # Compute the number of items we are going to process
+            numberOfItems = lastIndex + 1
+
+            # If we got no items back, we are done
+            if numberOfItems < 1:
+                break
+
+            # Join it together
+            fullText = ''.join(text[0:numberOfItems])
+
+            # Call the output function
+            callback(fullText)
+
+            # If we got less than we asked for, must be done
+            if numberOfItems < self.renderChunkSize:
+                break
+
+            offset += self.renderChunkSize

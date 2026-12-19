@@ -1,0 +1,192 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Video",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.embedding_video://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["embedding"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["gpu", "experimental"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual pyhsical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.embedding_video",
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "embedding",
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A processing component that generates vector embeddings from video content ", "by extracting frames at configurable intervals and encoding them using ", "vision models such as CLIP. It transforms visual features from video frames ", "into numerical representations that capture the semantic and structural ", "characteristics of the video. These embeddings enable similarity search, ", "clustering, and integration into multimodal RAG workflows. Ideal for use ", "cases involving video retrieval, semantic search, and content understanding."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "embedding-video.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/embedding_video",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"video": ["documents"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector: each
+	//		preset pins its Hugging Face model as a constant, and "custom"
+	//		exposes the model name instead. The frame extraction settings
+	//		are one group shared by every model.
+	//
+	"propertyDefinitions": {
+		"embedding.model": {
+			"type": "string",
+			"title": "Model name",
+			"minLength": 2,
+			"maxLength": 256,
+			"required": true,
+			"description": "Hugging Face model to use for frame embedding"
+		},
+		"embedding.interval": {
+			"param": true,
+			"type": "number",
+			"title": "Interval (in seconds) between frames",
+			"description": "Time in seconds between extracted frames",
+			"default": 6,
+			"minimum": 0.01
+		},
+		"embedding.max_frames": {
+			"param": true,
+			"tool": true,
+			"type": "integer",
+			"title": "Maximum number of frames to extract (0=unlimited)",
+			"description": "Limit the total number of frames extracted from the video. Set to 0 for unlimited.",
+			"default": 50,
+			"minimum": 0
+		},
+		"embedding.start_time": {
+			"param": true,
+			"type": "number",
+			"title": "Start time (in seconds) for frame extraction (0=beginning)",
+			"default": 0,
+			"minimum": 0
+		},
+		"embedding.duration": {
+			"param": false,
+			"type": "number",
+			"title": "Duration (in seconds) for frame extraction (0=end of video)",
+			"default": 0,
+			"minimum": 1
+		},
+		"embedding.maxVideoSizeMB": {
+			"param": true,
+			"tool": false,
+			"type": "number",
+			"title": "Maximum video file size (MB)",
+			"description": "Maximum allowed video file size in megabytes. Videos exceeding this limit will be rejected.",
+			"default": 500,
+			"minimum": 1
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "profile",
+			"type": "string",
+			"title": "Model",
+			"description": "Embedding model for video frames",
+			"default": "openai-patch16",
+			"enum": {
+				"custom": {
+					"title": "Custom model",
+					"properties": ["embedding.model"]
+				},
+				"openai-patch16": {
+					"title": "OpenAI CLIP - 16x16 - good performance, lower memory",
+					"properties": [{ "name": "model", "type": "constant", "default": "openai/clip-vit-base-patch16" }]
+				},
+				"openai-patch32": {
+					"title": "OpenAI CLIP - 32x32 - lower performance, better recognition",
+					"properties": [{ "name": "model", "type": "constant", "default": "openai/clip-vit-base-patch32" }]
+				},
+				"google16x224": {
+					"title": "Google ViT - 16x16 - fast, accurate, general-purpose",
+					"properties": [{ "name": "model", "type": "constant", "default": "google/vit-base-patch16-224" }]
+				}
+			}
+		},
+		{
+			"name": "extraction",
+			"title": "Frame Extraction",
+			"properties": [
+				"embedding.interval",
+				"embedding.max_frames",
+				"embedding.start_time",
+				"embedding.duration",
+				"embedding.maxVideoSizeMB"
+			]
+		}
+	],
+	//
+	//	Test configuration for automated node testing. "profiles" lists
+	//	values of the "profile" selector.
+	//
+	"test": {
+		"profiles": ["openai-patch16"],
+		"requiresHardware": { "cuda": { "vramGb": 2 }, "mps": { "ramGb": 4 }, "cpu": { "ramGb": 4 } },
+		"outputs": ["documents"],
+		"timeout": 180,
+		"cases": [
+			{
+				"name": "Embed video frames",
+				"video": "video/BBC - Tear down this wall.mp4",
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"property": [
+							{
+								"path": "[0].embedding",
+								"minLength": 385
+							}
+						]
+					}
+				}
+			}
+		]
+	}
+}

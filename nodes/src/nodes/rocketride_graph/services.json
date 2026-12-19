@@ -1,0 +1,170 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "RocketRide Graph",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.rocketride_graph://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["graph", "tool"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["noremote", "invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.rocketride_graph",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "rocketridegraph",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["A RocketRide-managed graph database backed by PostgreSQL + Apache AGE. ", "Answers natural-language questions over a graph in a RocketRide cloud database ", "with zero setup — no host, user, or password to enter; the node names only whose ", "database it uses (Database), and the server reaches it for the run. Cypher queries ", "are translated to AGE with a resource firewall, and safe reads run in read-only ", "transactions server-side."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "rocketride_graph.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/rocketride_graph",
+	//
+	// Optional:
+	//		Defines the invoke connections that may/must be connected
+	// 		which are utilized by this driver
+	//
+	"invoke": {
+		"llm": {
+			"description": "LLM to use to craft Cypher queries from question",
+			"min": 1
+		}
+	},
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["table", "text", "answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The node reaches its database through
+	//		the graph door, which names only a scope, so every property is
+	//		stored flat: no host, user, password or connection string.
+	//
+	"propertyDefinitions": {
+		"rocketridegraph.db_description": {
+			"type": "string",
+			"title": "Graph description",
+			"default": "",
+			"param": true,
+			"description": "What is this graph used for? Describe its content and purpose, this helps the LLM generate more accurate queries.",
+			"format": "textarea"
+		},
+		"rocketridegraph.graph": {
+			"type": "string",
+			"title": "Graph name",
+			"default": "rocketride",
+			"minLength": 1,
+			"param": true,
+			"tool": false,
+			"description": "Name of the AGE graph to query in your RocketRide cloud database"
+		},
+		"rocketridegraph.max_attempts": {
+			"type": "integer",
+			"title": "Max validation attempts",
+			"default": 4,
+			"minimum": 1,
+			"maximum": 20,
+			"param": true,
+			"tool": true,
+			"description": "Maximum number of times to re-ask the LLM if validation rejects the generated Cypher"
+		},
+		"rocketridegraph.max_rows": {
+			"type": "integer",
+			"title": "Max read rows",
+			"default": 1000,
+			"minimum": 1,
+			"maximum": 26000,
+			"param": true,
+			"tool": true,
+			"description": "Row ceiling for read queries on the questions lane and get_data tool"
+		},
+		"rocketridegraph.query_timeout_ms": {
+			"type": "integer",
+			"title": "Query timeout (ms)",
+			"default": 30000,
+			"minimum": 100,
+			"maximum": 600000,
+			"param": true,
+			"tool": false,
+			"description": "Per-query statement timeout applied inside each query's transaction"
+		},
+		"rocketridegraph.allow_execute": {
+			"type": "boolean",
+			"title": "Allow direct query execution",
+			"default": false,
+			"description": "Permit callers of the execute tool to run raw Cypher without LLM translation or read-only safety checks. Resource limits still apply. Leave OFF unless a trusted application explicitly needs to issue Cypher directly."
+		},
+		"rocketridegraph.max_execute_rows": {
+			"type": "integer",
+			"title": "Max execute rows",
+			"default": 25000,
+			"minimum": 1,
+			"maximum": 25000,
+			"param": true,
+			"tool": false,
+			"description": "Upper cap on rows returned by the execute tool. A result over the cap fails, and a write over the cap is rolled back, so nothing of it is saved."
+		},
+		"rocketridegraph.scope": {
+			"type": "string",
+			"title": "Database",
+			"default": "@org",
+			"patternDescription": "must be @org (the default), @team, @me, @<team name> or =team/<team id>; an empty scope is read as @org",
+			"pattern": "^(|@(?![\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*(?:[Ss][Pp][Ee][Cc]|[Pp][Uu][Bb][Ll][Ii][Cc]|[Uu][Ss][Ee][Rr])[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$)(?![\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*\\.\\.?[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$)[\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*[^\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000@=/\\\\\\x00-\\x1f][^/\\\\\\x00-\\x1f]*(?:[\\x09-\\x0d\\x1c-\\x1f][\\x09-\\x0d\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*)?|=[Tt][Ee][Aa][Mm]/[^@=./\\\\\\x00-\\x1f][^/\\\\\\x00-\\x1f]*)$",
+			"description": "Whose RocketRide cloud database the node uses. @org (default): the organization's, shared by everyone in it. @team: your default team's (on a team deployment run with no caller, that team's). @me: your own (refused on a team or organization deployment run with no caller). @<team name>: a team you are a member of, by name. =team/<team id>: a team by its id: your own team, or another as that team's admin or an organization admin. An empty scope is read as @org, the organization's database, as older pipelines meant it. Each is a separate database: switching doesn't move data, and a new one starts empty."
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		"rocketridegraph.db_description",
+		"rocketridegraph.graph",
+		"rocketridegraph.max_attempts",
+		"rocketridegraph.max_rows",
+		"rocketridegraph.query_timeout_ms",
+		"rocketridegraph.allow_execute",
+		"rocketridegraph.max_execute_rows",
+		"rocketridegraph.scope"
+	]
+}

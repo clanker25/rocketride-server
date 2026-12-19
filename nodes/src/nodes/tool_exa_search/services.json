@@ -1,0 +1,105 @@
+{
+	"title": "Exa Search",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_exa_search://",
+	"classType": ["tool"],
+	"capabilities": ["invoke", "experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_exa_search",
+	"prefix": "exa",
+	"icon": "exa.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_exa_search",
+	"description": ["Exposes Exa semantic web search as an agent tool.", "Performs real-time web searches via the Exa API and returns structured results with titles, URLs, text content, relevance scores, and dates.", "The API key is the node's Exa connection's (Agent Connections): the node fetches its key when the pipeline starts."],
+	"tile": [],
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions: the search defaults, each call's. The
+	//		key is the node's connection's (see "credentials"), never its config's.
+	//
+	"propertyDefinitions": {
+		"tool_exa_search.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": false,
+			"required": true
+		},
+		"tool_exa_search.numResults": {
+			"param": true,
+			"type": "integer",
+			"title": "Number of Results",
+			"description": "Maximum number of search results to return (1-50)",
+			"default": 10,
+			"minimum": 1,
+			"maximum": 50
+		},
+		"tool_exa_search.useAutoprompt": {
+			"param": true,
+			"type": "boolean",
+			"title": "Use Autoprompt",
+			"description": "Let Exa optimize the query for better results",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"tool_exa_search.searchType": {
+			"param": true,
+			"type": "string",
+			"title": "Search Type",
+			"description": "Type of search to perform",
+			"default": "auto",
+			"enum": [
+				["auto", "Auto"],
+				["neural", "Neural"],
+				["keyword", "Keyword"]
+			]
+		},
+		"tool_exa_search.includeText": {
+			"param": false,
+			"type": "boolean",
+			"title": "Include Text Content",
+			"description": "Include full text content in results",
+			"default": false,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		}
+	},
+	"properties": ["type", "tool_exa_search.numResults", "tool_exa_search.useAutoprompt", "tool_exa_search.searchType", "tool_exa_search.includeText"],
+	//
+	// Optional:
+	//		The fields of this node's Exa connection: its API key. They are
+	//		this node's own fields, defined above; beginGlobal reads them with
+	//		self.server.credentials('exa').
+	//
+	"credentials": {
+		"type": "exa",
+		"label": "Exa",
+		"description": "The Exa API, with an API key.",
+		"properties": ["tool_exa_search.apikey"]
+	},
+	//
+	// Optional:
+	//		Test configuration for automated node testing. "connection" is the
+	//		connection the test adds to the keyring and chooses for the node:
+	//		its secret fields, as rrext_credentials create takes them (${NAME}
+	//		reads the environment).
+	//
+	"test": {
+		"profiles": ["default"],
+		// A dummy key: the case only starts the node, it sends no search
+		"connection": { "secretFields": { "apikey": "mock-exa-search-placeholder-for-tests" } }, // gitleaks:allow
+		"outputs": [],
+		"cases": [
+			{
+				"name": "Config validation with placeholder key",
+				"text": "test query"
+			}
+		]
+	}
+}

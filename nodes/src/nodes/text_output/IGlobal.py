@@ -1,0 +1,53 @@
+# =============================================================================
+# MIT License
+# Copyright (c) 2026 Aparavi Software AG
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+# =============================================================================
+
+from typing import Optional
+
+from rocketlib import IGlobalBase
+
+from .smb import SmbTarget
+
+
+class IGlobal(IGlobalBase):
+    """
+    Global state for the Text Output node: one caller's SMB share and its sessions.
+
+    The share's settings are read from the resolved config, checked, and the
+    share is signed in to on sessions of this global's own, so no other
+    configuration in the process can reach them.
+    """
+
+    target: Optional[SmbTarget] = None
+
+    def beginGlobal(self) -> None:
+        """Read the share's settings from the resolved config, refuse what validation refuses, and sign in."""
+        target = SmbTarget(self.config)
+        # Checks first, then the sign-in; a failed start closes what it opened
+        target.open()
+        self.target = target
+
+    def endGlobal(self) -> None:
+        """Close this global's SMB connections and sessions."""
+        target, self.target = self.target, None
+        if target is not None:
+            target.close()

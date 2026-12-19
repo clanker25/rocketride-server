@@ -1,0 +1,53 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Local File System",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	"protocol": "rocketride.null://",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": [],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	"capabilities": ["internal"],
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["An internal null endpoint that serves as a no-op source and target, forwarding content into the pipeline without reading from or writing to an external system."],
+	"documentation": "https://docs.rocketride.ai/nodes/core",
+	//
+	// Optional:
+	//		Supported actions - if not specified, no actions are supported
+	//		engine
+	//
+	"actions": [],
+	//
+	// Required:
+	//		The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "Null",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"source": ["tags"]
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in
+	//		order. The engine generates this endpoint's config itself (source
+	//		or target mode, no parameters), so there is nothing a user edits.
+	//
+	"properties": ["type"]
+}

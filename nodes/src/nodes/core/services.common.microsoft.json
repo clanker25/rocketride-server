@@ -1,0 +1,36 @@
+//
+// Common property definitions for Microsoft 365 - these will be merged into the
+// service definition as required by the service
+//
+{
+	"propertyDefinitions": {
+		"microsoft.authType": {
+			"type": "string",
+			"title": "Authentication Type",
+			"default": "service",
+			"readonly": true,
+			"enum": {
+				// The app's tenant, client ID and secret are a Microsoft 365 users
+				// connection's (the services' "credentials" block, when authType is
+				// service): the node keeps only the user it acts as
+				"service": {
+					"title": "App (client credentials)",
+					"properties": ["microsoft.userPrincipalName"]
+				},
+				"user": {
+					"title": "User",
+					"properties": ["microsoft.userAuth"]
+				}
+			}
+		},
+		"microsoft.userAuth": {
+			"title": "Login with Microsoft",
+			"type": "oauth2"
+		},
+		"microsoft.userPrincipalName": {
+			"type": "string",
+			"title": "Acting User (UPN)",
+			"description": "User principal name (e-mail) the app acts as. App-only Graph calls target /users/{upn}; this is required for App authentication. It must be one of the users the node's Microsoft 365 users connection lists, spelled exactly as the connection spells it (Settings > Agent Connections)."
+		}
+	}
+}

@@ -1,0 +1,1039 @@
+# =============================================================================
+# MIT License
+# Copyright (c) 2026 Aparavi Software AG
+# =============================================================================
+
+"""
+Delivery-count regression tests for the lane-forwarding contract (#2041).
+
+The engine forwards a lane handler's incoming argument after the handler returns,
+unless it raised Ec.PreventDefault (__checkCallParent, engLib/python/call.hpp).
+Seven handlers across five nodes forwarded explicitly and returned normally, so the
+payload they forwarded reached downstream twice. For the nodes that forward an enriched or converted
+copy, the second delivery was the unmodified original. memory_persistent (#1638), added
+later, had the same shape on all six exits of its questions and answers handlers.
+
+A second shape leaks the same way: summarization, tool_guild and tool_n8n only buffer
+their input in the lane handlers and emit their own result from flush(), so the raw
+input also reached downstream next to that result.
+
+_simulate_engine_dispatch stands in for that rule, so these assert delivery counts
+rather than "the node forwarded once", which was true throughout the bug.
+
+Each node is loaded from source with rocketlib and ai.common.* stubbed, including a
+stub for the node's own IGlobal module, so no API key, model or SDK is involved.
+"""
+
+import contextlib
+import importlib.util
+import os
+import re
+import sys
+import types
+
+import pytest
+
+from ._avi_descriptor_stub import avi_descriptor_stub
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_NODES_DIR = os.path.join(_HERE, '..', 'src', 'nodes')
+
+
+class _PreventDefaultRaised(Exception):
+    """Stand-in for the real preventDefault(), which raises rather than setting a flag."""
+
+
+def _simulate_engine_dispatch(write_override, default_forward):
+    """Mimic checkCallParent(): the engine forwards after a handler returns, unless it raised."""
+    try:
+        write_override()
+    except _PreventDefaultRaised:
+        return
+    default_forward()
+
+
+class FakeMetadata:
+    """Stand-in for DocMetadata: attribute assignment plus model_dump()."""
+
+    def __init__(self, pInstance=None, **kwargs):
+        """Build metadata, taking identity fields from the instance when one is given.
+
+        Args:
+            pInstance: The node instance, or None.
+            **kwargs: Metadata fields.
+        """
+        self.chunkId = 0
+        if pInstance is not None:
+            # Mirror DocMetadata's instance-aware constructor: identity comes from the
+            # object being processed, not from the document.
+            current = pInstance.instance.currentObject
+            self.objectId = current.objectId
+            self.nodeId = pInstance.IEndpoint.endpoint.jobConfig['nodeId']
+            self.parent = current.path
+            self.permissionId = current.permissionId
+            self.signature = current.componentId
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_dump(self):
+        """Return the metadata fields as a plain dict."""
+        return dict(self.__dict__)
+
+
+class FakeDoc:
+    """Stand-in for ai.common.schema.Doc, carrying the fields these nodes touch."""
+
+    def __init__(self, type='Document', page_content='', metadata=None):
+        """Keep the document fields.
+
+        Args:
+            type: The document type.
+            page_content: The document text.
+            metadata: The document metadata.
+        """
+        self.type = type
+        self.page_content = page_content
+        self.metadata = metadata
+
+    def model_copy(self, deep=False):
+        """Return a copy, deep-copying metadata when asked, like pydantic does."""
+        meta = self.metadata
+        if deep and isinstance(meta, FakeMetadata):
+            meta = FakeMetadata(**meta.model_dump())
+        return FakeDoc(type=self.type, page_content=self.page_content, metadata=meta)
+
+
+class FakeQuestion:
+    """Stand-in for ai.common.schema.Question."""
+
+    def __init__(self):
+        """Create an empty question."""
+        self.context = []
+        self.questions = []
+
+    def addContext(self, value):
+        """Attach context to the question."""
+        self.context.append(value)
+
+    def addQuestion(self, value):
+        """Attach question text."""
+        self.questions.append(value)
+
+
+class FakeInstance:
+    """
+    Stand-in for the engine-side instance handle.
+
+    Records every explicit forward per lane and answers hasListener() from a fixed set,
+    so gated forwards can be exercised on both branches.
+    """
+
+    def __init__(self, listeners=None):
+        """Set up the engine side.
+
+        Args:
+            listeners: Lanes hasListener() reports; None means every lane is connected.
+        """
+        self.listeners = set(listeners) if listeners is not None else None
+        self.delivered = {}
+        # The engine exposes the object currently being processed; DocMetadata(pInstance)
+        # reads its identity fields when a node builds metadata from scratch.
+        self.currentObject = types.SimpleNamespace(
+            objectId='obj-1', path='/src/doc.txt', permissionId=7, componentId='sig-1'
+        )
+
+    def hasListener(self, lane):
+        """Report whether the given lane has a downstream listener."""
+        return True if self.listeners is None else lane in self.listeners
+
+    def _record(self, lane, payload):
+        """Append a forwarded payload to the lane's delivery list."""
+        self.delivered.setdefault(lane, []).extend(payload)
+
+    def writeText(self, text):
+        """Record an explicit forward on the text lane."""
+        self._record('text', [text])
+
+    def writeTable(self, table):
+        """Record an explicit forward on the table lane."""
+        self._record('table', [table])
+
+    def writeDocuments(self, documents):
+        """Record an explicit forward on the documents lane."""
+        self._record('documents', list(documents))
+
+    def writeQuestions(self, question):
+        """Record an explicit forward on the questions lane."""
+        self._record('questions', [question])
+
+    def writeAnswers(self, answer):
+        """Record an explicit forward on the answers lane."""
+        self._record('answers', [answer])
+
+
+class _FakeIInstanceBase:
+    """Stand-in for rocketlib.IInstanceBase whose preventDefault() raises, like the real one."""
+
+    IGlobal = None
+    instance = None
+    # A binding without a caller, as rocketlib's NO_CALLER reads (plan 4.1 rule 7)
+    caller = types.SimpleNamespace(controlId='', userId='', teamId='', orgId='', address='', rung='')
+
+    def __init__(self):
+        """Take no arguments, like the real base."""
+        pass
+
+    def preventDefault(self):
+        """Raise, as the real implementation does."""
+        raise _PreventDefaultRaised()
+
+
+class _FakeLLMBase(_FakeIInstanceBase):
+    """Stand-in for ai.common.llm_base.LLMBase: the call is resolved from the settings by the chat, as the real one does."""
+
+    def _call(self):
+        """Return this call's values, resolved by the control's chat from this call's settings."""
+        return self.IGlobal._chat.resolve_call(self.settings)
+
+    def _question(self, question):
+        """Ask the control's chat under this call, as the real one does for a chat without streaming."""
+        chat = self.IGlobal._chat
+        with chat.calling(self._call()):
+            return chat.chat(question)
+
+
+def _make_stubs():
+    """Build the rocketlib and ai.common.* stub modules these nodes import."""
+
+    class FakeEntry:
+        """Stand-in for rocketlib.Entry."""
+
+        pass
+
+    class FakeAviAction:
+        """Stand-in for rocketlib.AVI_ACTION."""
+
+        BEGIN = 0
+        WRITE = 1
+        END = 2
+
+    class FakeAnswer:
+        """Stand-in for ai.common.schema.Answer."""
+
+        def setAnswer(self, value):
+            """Store the answer text.
+
+            Args:
+                value: The answer text.
+            """
+            self.answer = value
+
+    def _no_session_in_a_lane_test():
+        """Refuse to build a session: a lane handler never opens one, so a call here is a surprise."""
+        raise AssertionError('a lane test opened an HTTP session')
+
+    stubs = {
+        'rocketlib': types.ModuleType('rocketlib'),
+        'rocketlib.types': types.ModuleType('rocketlib.types'),
+        'ai': types.ModuleType('ai'),
+        'ai.common': types.ModuleType('ai.common'),
+        'ai.common.schema': types.ModuleType('ai.common.schema'),
+        'ai.common.utils': types.ModuleType('ai.common.utils'),
+        'ai.common.egress_chat': types.ModuleType('ai.common.egress_chat'),
+        'ai.common.llm_base': types.ModuleType('ai.common.llm_base'),
+        'ai.common.avi': types.ModuleType('ai.common.avi'),
+        # Built from the real module's own names (nodes/test/_avi_descriptor_stub): a bare
+        # ModuleType carries nothing, so it broke on the first name a node imported from it
+        # and would break again on the next
+        'ai.common.avi.descriptor': avi_descriptor_stub(rename_ext=lambda metadata, ext: metadata),
+        'ai.constants': types.ModuleType('ai.constants'),
+    }
+    stubs['rocketlib'].IInstanceBase = _FakeIInstanceBase
+    stubs['rocketlib'].Entry = FakeEntry
+    stubs['rocketlib'].AVI_ACTION = FakeAviAction
+    stubs['rocketlib'].debug = lambda *a, **kw: None
+    stubs['rocketlib'].warning = lambda *a, **kw: None
+    stubs['rocketlib'].tool_function = lambda **kw: lambda f: f
+    stubs['rocketlib.types'].IInvokeLLM = type('FakeIInvokeLLM', (), {})
+    stubs['ai.common.schema'].Doc = FakeDoc
+    stubs['ai.common.schema'].DocMetadata = FakeMetadata
+    stubs['ai.common.schema'].Question = FakeQuestion
+    stubs['ai.common.schema'].QuestionType = types.SimpleNamespace(QUESTION='question')
+    stubs['ai.common.schema'].Answer = FakeAnswer
+    # Only the tool faces of tool_guild / tool_n8n call these; the lane handlers never do.
+    stubs['ai.common.utils'].normalize_tool_input = lambda args, **kw: args
+    stubs['ai.common.utils'].optional_int = lambda args, key, default=None, **kw: default
+    stubs['ai.common.utils'].require_str = lambda args, key, **kw: str(args[key])
+    # tool_guild's and tool_n8n's client modules build their session with this at import time; the
+    # lane handlers never open one, so a stand-in that is never called is enough here. What such a
+    # session carries through a redirect is read with the real library in each node's own tests.
+    stubs['ai.common.utils'].no_cookie_session = _no_session_in_a_lane_test
+    stubs['ai.common.llm_base'].LLMBase = _FakeLLMBase
+    # llamaparse names a failed parse through the shared sanitizer; the lane handlers pass the text through
+    stubs['ai.common.egress_chat'].sanitize_provider_message = lambda text, **kw: text
+    # memory_persistent's state backend keeps its values within the state store's ceiling
+    stubs['ai.constants'].CONST_STATE_MAX_TTL_SECONDS = 7 * 24 * 3600
+    return stubs
+
+
+@contextlib.contextmanager
+def stubbed_modules():
+    """
+    Install the stubs for the duration of the block, then restore sys.modules exactly.
+
+    Needed around execution as well as import: llm_vision_mistral.writeDocuments imports
+    ai.common.schema inside the method body. The sys.modules guard (_sys_modules_watch.py) fails
+    the test if a stub is left behind, hence the unconditional restore.
+    """
+    stubs = _make_stubs()
+    saved = {name: sys.modules.get(name) for name in stubs}
+    sys.modules.update(stubs)
+    try:
+        yield
+    finally:
+        for name in stubs:
+            if saved[name] is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = saved[name]
+
+
+def _load_iinstance(pkg):
+    """
+    Load a node's IInstance class from source with its dependencies stubbed.
+
+    The node's own IGlobal module is stubbed rather than executed, which keeps every
+    API key, model loader and vendor SDK out of the test.
+
+    Args:
+        pkg: Node package name, e.g. 'ner'.
+
+    Returns:
+        The IInstance class. sys.modules is left as it was found.
+    """
+    node_dir = os.path.join(_NODES_DIR, pkg)
+
+    # Snapshot pre-existing node modules so cleanup restores rather than clobbers them.
+    saved_pkg = {k: v for k, v in sys.modules.items() if k == pkg and k.startswith(pkg + '.')}
+
+    with stubbed_modules():
+        try:
+            pkg_spec = importlib.util.spec_from_file_location(
+                pkg, os.path.join(node_dir, '__init__.py'), submodule_search_locations=[node_dir]
+            )
+            # Registered but not executed: the relative imports only need the package to exist.
+            sys.modules[pkg] = importlib.util.module_from_spec(pkg_spec)
+
+            # Stub the node's own IGlobal so its dependencies are never imported.
+            iglobal_stub = types.ModuleType(f'{pkg}.IGlobal')
+            iglobal_stub.IGlobal = type('FakeIGlobal', (), {})
+            sys.modules[f'{pkg}.IGlobal'] = iglobal_stub
+
+            spec = importlib.util.spec_from_file_location(f'{pkg}.IInstance', os.path.join(node_dir, 'IInstance.py'))
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[f'{pkg}.IInstance'] = mod
+            spec.loader.exec_module(mod)
+
+            return mod.IInstance
+        finally:
+            for mod_name in [k for k in sys.modules if k == pkg or k.startswith(pkg + '.')]:
+                sys.modules.pop(mod_name, None)
+            sys.modules.update(saved_pkg)
+
+
+def _build(pkg, iglobal, listeners=None):
+    """
+    Build a node instance wired to fakes.
+
+    Args:
+        pkg: Node package name.
+        iglobal: Object assigned to inst.IGlobal.
+        listeners: Lanes hasListener() reports; None means every lane is connected.
+
+    Returns:
+        (inst, fake_instance).
+    """
+    inst = _load_iinstance(pkg)()
+    inst.IGlobal = iglobal
+    inst.instance = FakeInstance(listeners)
+    inst.IEndpoint = types.SimpleNamespace(endpoint=types.SimpleNamespace(jobConfig={'nodeId': 'node-1'}))
+    return inst, inst.instance
+
+
+# ============================================================================
+# anomaly_detector: both handlers forward on two branches, so both must suppress
+# ============================================================================
+
+
+class _StubDetector:
+    """Annotates text and scores documents in AnomalyDetector's per-call shape.
+
+    The node builds one per call from the call's settings and the series' stored
+    window (plan 5.7), and writes the window back when ``changed`` says so.
+    """
+
+    changed = False
+
+    def __init__(self, settings=None, stored=None):
+        """Take the call's settings and the series' stored window, like the real detector."""
+
+    @staticmethod
+    def text_value(text):
+        """The number in ``text``, or None when it has none."""
+        match = re.search(r'-?\d+(?:\.\d+)?', text)
+        return float(match.group()) if match else None
+
+    def evaluate_text(self, text):
+        """Annotate the text so a duplicate delivery is distinguishable."""
+        return f'{text} [ANOMALY: yes]'
+
+    def evaluate_document(self, metadata_dict):
+        """Return a fixed anomaly result."""
+        return {'score': 1.0, 'severity': 'high', 'is_anomalous': True, 'details': 'stub'}
+
+    def to_state(self):
+        """The window to write back (nothing changed)."""
+        return {}
+
+
+class _FakeState:
+    """Stand-in for ``self.state``: one dict, and a lock that only scopes the read-modify-write."""
+
+    def __init__(self):
+        """Start empty."""
+        self.rows = {}
+
+    def get(self, key):
+        """The value under ``key``, or None."""
+        return self.rows.get(key)
+
+    def put(self, key, value, ttl=None):
+        """Store ``value`` under ``key``."""
+        self.rows[key] = value
+
+    @contextlib.contextmanager
+    def lock(self, key):
+        """Hold the key for the block (one caller here)."""
+        yield
+
+
+def _anomaly(listeners=None):
+    """Build an anomaly_detector instance on the call's settings, a state store and a stub detector."""
+    inst, fake = _build('anomaly_detector', types.SimpleNamespace(), listeners)
+    inst.settings = types.SimpleNamespace(seriesField='', series='default', node=types.SimpleNamespace(id='anomaly_1'))
+    inst.state = _FakeState()
+    # The node builds its detector per call from the module's AnomalyDetector
+    type(inst).writeText.__globals__['AnomalyDetector'] = _StubDetector
+    return inst, fake
+
+
+def test_anomaly_detector_text_delivered_once():
+    """The annotated result is delivered, and the unannotated original is not."""
+    inst, fake = _anomaly()
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeText('cpu 900'), lambda: delivered.append('cpu 900'))
+    delivered.extend(fake.delivered.get('text', []))
+
+    assert delivered == ['cpu 900 [ANOMALY: yes]'], (
+        f'text lane delivered {delivered}. Both the annotated result and the original arrive '
+        f'unless writeText suppresses the engine default forward'
+    )
+
+
+def test_anomaly_detector_text_without_a_number_is_delivered_once():
+    """Text with no number passes through untouched, and that branch suppresses the default too."""
+    inst, fake = _anomaly()
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeText('cpu idle'), lambda: delivered.append('cpu idle'))
+    delivered.extend(fake.delivered.get('text', []))
+
+    assert delivered == ['cpu idle']
+
+
+def test_anomaly_detector_documents_delivered_once():
+    """Only the enriched copy arrives, never the un-enriched original."""
+    inst, fake = _anomaly()
+    docs = [FakeDoc(page_content='a', metadata=FakeMetadata())]
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeDocuments(docs), lambda: delivered.extend(docs))
+    delivered.extend(fake.delivered.get('documents', []))
+
+    assert len(delivered) == 1, f'documents lane delivered {len(delivered)} docs for an input of 1'
+    assert delivered[0] is not docs[0], 'the original document was delivered instead of the enriched copy'
+    assert delivered[0].metadata.anomaly_severity == 'high'
+
+
+def test_anomaly_detector_documents_without_metadata_are_delivered_once():
+    """A document with no metadata is never scored, and its copy still arrives exactly once."""
+    inst, fake = _anomaly()
+    docs = [FakeDoc(page_content='a')]
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeDocuments(docs), lambda: delivered.extend(docs))
+    delivered.extend(fake.delivered.get('documents', []))
+
+    assert len(delivered) == 1, f'documents lane delivered {len(delivered)} docs for an input of 1'
+    assert delivered[0].page_content == 'a'
+    assert inst.state.rows == {}, 'a document with no metadata touched the series'
+
+
+# ============================================================================
+# ner
+# ============================================================================
+
+
+class _StubRecognizer:
+    """Stand-in for the GLiNER-backed recognizer."""
+
+    def extract_entities(self, text, min_confidence):
+        """Return one fixed entity."""
+        return [{'entity_group': 'PER', 'word': 'Obama'}]
+
+
+def _ner():
+    """Build a ner instance with a stub recognizer and the call's settings, begun as the engine begins every binding."""
+    inst, fake = _build('ner', types.SimpleNamespace(recognizer=_StubRecognizer()))
+    inst.settings = types.SimpleNamespace(min_confidence=0.9, store_in_metadata=True)
+    inst.beginInstance()
+    return inst, fake
+
+
+def test_ner_text_delivered_once():
+    """This lane passes the original text through, so the only defect is duplication."""
+    inst, fake = _ner()
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeText('Obama'), lambda: delivered.append('Obama'))
+    delivered.extend(fake.delivered.get('text', []))
+
+    assert delivered == ['Obama']
+
+
+def test_ner_documents_delivered_once():
+    """
+    Only the enriched copy arrives.
+
+    Docs carry no metadata here, so the node builds a DocMetadata from the instance and
+    writes entity fields onto it as attributes. Both metadata paths now produce a
+    DocMetadata, so entity fields are read by attribute rather than by subscript.
+    """
+    inst, fake = _ner()
+    docs = [FakeDoc(page_content='Obama')]
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeDocuments(docs), lambda: delivered.extend(docs))
+    delivered.extend(fake.delivered.get('documents', []))
+
+    assert len(delivered) == 1, (
+        f'documents lane delivered {len(delivered)} docs for an input of 1. The README promises '
+        f'enriched copies downstream, but the engine default forward also delivers the originals'
+    )
+    assert delivered[0] is not docs[0]
+    assert delivered[0].metadata.entities_per == ['Obama']
+    # Identity is inherited from the object being processed, not a placeholder.
+    assert delivered[0].metadata.objectId == 'obj-1'
+
+
+# ============================================================================
+# search_exa: gated passthrough on its own questions lane
+# ============================================================================
+
+
+class _StubAnswer:
+    """Stand-in for an Answer carrying text."""
+
+    def getText(self):
+        """Return the answer text."""
+        return 'exa answer'
+
+
+class _StubSearch:
+    """Stand-in for the Exa search backend."""
+
+    def chat(self, question, settings):
+        """Return a fixed answer without calling any service."""
+        return _StubAnswer()
+
+
+def _search_exa(listeners):
+    """Build a search_exa instance with the given connected lanes (the search knobs are the call's)."""
+    inst, fake = _build('search_exa', types.SimpleNamespace(search=_StubSearch()), listeners)
+    inst.settings = types.SimpleNamespace(type='auto', numResults=5, includeHighlights=True, highlightChars=600)
+    return inst, fake
+
+
+def test_search_exa_question_delivered_once_with_listener():
+    """With a questions listener connected, the passthrough must arrive once."""
+    inst, fake = _search_exa({'questions', 'answers', 'text'})
+    question = FakeQuestion()
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeQuestions(question), lambda: delivered.append(question))
+    delivered.extend(fake.delivered.get('questions', []))
+
+    assert delivered == [question], (
+        f'questions lane delivered {len(delivered)} copies. The passthrough at the end of '
+        f'writeQuestions is on its own lane, so the engine must be told to skip its forward'
+    )
+
+
+def test_search_exa_question_not_delivered_without_listener():
+    """With no questions listener, suppressing costs nothing: the default had nowhere to go."""
+    inst, fake = _search_exa({'answers'})
+    question = FakeQuestion()
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeQuestions(question), lambda: delivered.append(question))
+    delivered.extend(fake.delivered.get('questions', []))
+
+    assert delivered == []
+    assert len(fake.delivered.get('answers', [])) == 1
+
+
+def test_search_exa_error_suppresses_without_preventdefault():
+    """A raised error already suppresses the parent forward, so those paths need nothing."""
+    inst, _ = _build('search_exa', types.SimpleNamespace(search=None))
+
+    delivered = []
+    try:
+        _simulate_engine_dispatch(lambda: inst.writeQuestions(FakeQuestion()), lambda: delivered.append('default'))
+    except RuntimeError:
+        pass
+
+    assert delivered == []
+
+
+# ============================================================================
+# llamaparse: writeTable only
+# ============================================================================
+
+
+def _llamaparse(listeners):
+    """Build a llamaparse instance with the given connected lanes."""
+    inst, fake = _build('llamaparse', types.SimpleNamespace(), listeners)
+    inst._current_object = None
+    return inst, fake
+
+
+def test_llamaparse_table_delivered_once_with_listener():
+    """With a table listener connected, the table must arrive once."""
+    inst, fake = _llamaparse({'table'})
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeTable('| a |'), lambda: delivered.append('| a |'))
+    delivered.extend(fake.delivered.get('table', []))
+
+    assert delivered == ['| a |']
+
+
+def test_llamaparse_table_not_delivered_without_listener():
+    """Without a table listener, nothing is delivered and suppression costs nothing."""
+    inst, fake = _llamaparse(set())
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: inst.writeTable('| a |'), lambda: delivered.append('| a |'))
+    delivered.extend(fake.delivered.get('table', []))
+
+    assert delivered == []
+
+
+# ============================================================================
+# llm_vision_mistral: converted docs plus untouched passthrough
+# ============================================================================
+
+
+class _StubChat:
+    """Stand-in for the Mistral vision chat backend and its per-call seam."""
+
+    def resolve_call(self, settings):
+        """Return the call's values (the settings stand in for them)."""
+        return settings
+
+    def calling(self, call):
+        """Serve the call for the block; nothing to publish here."""
+        return contextlib.nullcontext(call)
+
+    def chat(self, question):
+        """Return a fixed answer without calling any service."""
+        return _StubAnswer()
+
+
+def _mistral():
+    """Build a llm_vision_mistral instance with a stub chat backend and the call's prompts."""
+    inst, fake = _build('llm_vision_mistral', types.SimpleNamespace(_chat=_StubChat()))
+    inst.settings = types.SimpleNamespace(prompt='describe', systemPrompt='')
+    return inst, fake
+
+
+def test_mistral_converted_document_delivered_once():
+    """An image yields one converted Text doc, not the conversion plus the original."""
+    inst, fake = _mistral()
+    docs = [FakeDoc(type='Image', page_content='aGk=', metadata=FakeMetadata())]
+
+    delivered = []
+    with stubbed_modules():
+        _simulate_engine_dispatch(lambda: inst.writeDocuments(docs), lambda: delivered.extend(docs))
+    delivered.extend(fake.delivered.get('documents', []))
+
+    assert len(delivered) == 1, (
+        f'documents lane delivered {len(delivered)} docs for one image. The converted Text doc '
+        f'and the original Image doc both arrive unless the default forward is suppressed'
+    )
+    assert delivered[0].type == 'Text'
+    assert delivered[0].page_content == 'exa answer'
+
+
+def test_mistral_skipped_document_is_not_delivered():
+    """Non-Image docs are dropped, matching llm_vision_openai, ollama and gemini."""
+    inst, fake = _mistral()
+    docs = [FakeDoc(type='Document', page_content='plain text')]
+
+    delivered = []
+    with stubbed_modules():
+        _simulate_engine_dispatch(lambda: inst.writeDocuments(docs), lambda: delivered.extend(docs))
+    delivered.extend(fake.delivered.get('documents', []))
+
+    assert delivered == [], (
+        f'a skipped document reached downstream {len(delivered)} times. The other llm_vision_* '
+        f'nodes drop what they do not convert, so the original must not flow on'
+    )
+
+
+def test_mistral_mixed_batch_delivers_each_document_once():
+    """A mixed batch delivers only the converted doc; the unconvertible one is dropped."""
+    inst, fake = _mistral()
+    image = FakeDoc(type='Image', page_content='aGk=', metadata=FakeMetadata())
+    other = FakeDoc(type='Document', page_content='plain text')
+    docs = [image, other]
+
+    delivered = []
+    with stubbed_modules():
+        _simulate_engine_dispatch(lambda: inst.writeDocuments(docs), lambda: delivered.extend(docs))
+    delivered.extend(fake.delivered.get('documents', []))
+
+    assert len(delivered) == 1, f'expected only the converted document, got {len(delivered)}'
+    assert [d.type for d in delivered] == ['Text']
+
+
+# ============================================================================
+# summarization, tool_guild, tool_n8n: handlers only buffer, flush() emits
+# ============================================================================
+
+
+class _PromptQuestion:
+    """A question exposing getPrompt(), which tool_guild and tool_n8n read."""
+
+    def getPrompt(self):
+        """Return the prompt text."""
+        return 'raw question'
+
+
+# (node, handler, args, buffer attribute, expected buffer after the call)
+_BUFFERING_HANDLERS = [
+    ('summarization', 'writeText', ('raw text',), 'text', 'raw text'),
+    ('summarization', 'writeTable', ('| raw |',), 'text', '| raw |'),
+    ('tool_guild', 'writeText', ('raw text',), '_text_parts', ['raw text']),
+    ('tool_guild', 'writeQuestions', (_PromptQuestion(),), '_text_parts', ['raw question']),
+    ('tool_guild', 'writeDocuments', ([FakeDoc(page_content='raw doc')],), '_documents', ['raw doc']),
+    ('tool_n8n', 'writeText', ('raw text',), '_text_parts', ['raw text']),
+    ('tool_n8n', 'writeQuestions', (_PromptQuestion(),), '_text_parts', ['raw question']),
+    (
+        'tool_n8n',
+        'writeDocuments',
+        ([FakeDoc(page_content='raw doc')],),
+        '_documents',
+        [{'content': 'raw doc', 'metadata': {}}],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    'pkg, handler, args, buffer, expected',
+    _BUFFERING_HANDLERS,
+    ids=[f'{pkg}.{handler}' for pkg, handler, *_ in _BUFFERING_HANDLERS],
+)
+def test_buffering_handler_delivers_nothing(pkg, handler, args, buffer, expected):
+    """The input is buffered for flush(), and the raw input is not delivered.
+
+    Args:
+        pkg: Node package name.
+        handler: Name of the lane handler under test.
+        args: Arguments for the handler.
+        buffer: Instance attribute the handler appends to.
+        expected: That attribute's value after the call.
+    """
+    inst, fake = _build(pkg, types.SimpleNamespace())
+    inst.open(None)
+
+    delivered = []
+    _simulate_engine_dispatch(lambda: getattr(inst, handler)(*args), lambda: delivered.append(args))
+    for payloads in fake.delivered.values():
+        delivered.extend(payloads)
+
+    assert delivered == [], (
+        f'{pkg}.{handler} let {delivered} through. Its result is emitted from flush(), so '
+        f'the handler must suppress the engine forwarding the raw input'
+    )
+    assert getattr(inst, buffer) == expected
+
+
+@pytest.mark.parametrize('lane', ['image', 'audio', 'video'])
+def test_tool_n8n_media_stream_delivers_no_chunk(lane):
+    """Every BEGIN/WRITE/END chunk is buffered; none is passed downstream.
+
+    Args:
+        lane: The media lane under test.
+    """
+    inst, fake = _build('tool_n8n', types.SimpleNamespace())
+    inst.open(None)
+    writer = getattr(inst, 'write' + lane.capitalize())
+    mime = f'{lane}/x-test'
+
+    begin, write, end = 0, 1, 2  # FakeAviAction values
+    delivered = []
+    for chunk in ((begin, mime), (write, mime, b'ab'), (end, mime)):
+        _simulate_engine_dispatch(lambda c=chunk: writer(*c), lambda c=chunk: delivered.append(c))
+
+    assert delivered == [], f'{lane} lane passed {len(delivered)} raw chunks through'
+    assert inst._binary == [{'kind': lane, 'mime': mime, 'data': b'ab'}]
+
+
+# ============================================================================
+# memory_persistent: every exit forwards a copy, so every exit must suppress
+# ============================================================================
+
+
+class _StubMemoryStore:
+    """The session store calls memory_persistent makes, with PersistentMemoryStore's id rule."""
+
+    def __init__(self, sessions=None):
+        """Create the store.
+
+        Args:
+            sessions: Initial {session_id: {key: value}} contents.
+        """
+        self.sessions = {sid: dict(values) for sid, values in (sessions or {}).items()}
+
+    @staticmethod
+    def _check(session_id):
+        """Raise ValueError for an id _validate_session_id would reject.
+
+        Args:
+            session_id: The id to check.
+        """
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', session_id):
+            raise ValueError(f'Invalid session_id: {session_id!r}')
+
+    def resume_session(self, session_id):
+        """Report whether the session exists.
+
+        Args:
+            session_id: The session to resume.
+
+        Returns:
+            {'ok': bool}.
+        """
+        self._check(session_id)
+        return {'ok': session_id in self.sessions}
+
+    def create_session(self, session_id):
+        """Create an empty session.
+
+        Args:
+            session_id: The session to create.
+        """
+        self._check(session_id)
+        self.sessions[session_id] = {}
+
+    def list_keys(self, session_id):
+        """List the session's keys.
+
+        Args:
+            session_id: The session to read.
+
+        Returns:
+            {'ok': True, 'keys': [...]}.
+        """
+        self._check(session_id)
+        return {'ok': True, 'keys': list(self.sessions[session_id])}
+
+    def get(self, session_id, key):
+        """Read one value.
+
+        Args:
+            session_id: The session to read.
+            key: The key to read.
+
+        Returns:
+            {'ok': True, 'value': ...}.
+        """
+        self._check(session_id)
+        return {'ok': True, 'value': self.sessions[session_id][key]}
+
+    def put(self, session_id, key, value):
+        """Store one value.
+
+        Args:
+            session_id: The session to write.
+            key: The key to write.
+            value: The value to store.
+        """
+        self._check(session_id)
+        self.sessions[session_id][key] = value
+
+    def increment(self, session_id, key):
+        """Add one to a counter, starting from zero.
+
+        Args:
+            session_id: The session to write.
+            key: The counter's key.
+        """
+        self._check(session_id)
+        self.sessions[session_id][key] = self.sessions[session_id].get(key, 0) + 1
+
+
+class _SessionQuestion(FakeQuestion):
+    """A question carrying metadata, as the real schema does."""
+
+    def __init__(self, metadata):
+        """Build the question.
+
+        Args:
+            metadata: The question's metadata dict.
+        """
+        super().__init__()
+        self.metadata = metadata
+
+
+class _SessionAnswer:
+    """An answer carrying metadata and text."""
+
+    def __init__(self, metadata, text='the answer'):
+        """Build the answer.
+
+        Args:
+            metadata: The answer's metadata dict.
+            text: The answer text.
+        """
+        self.metadata = metadata
+        self.text = text
+
+    def getText(self):
+        """Return the answer text."""
+        return self.text
+
+
+def _memory(store):
+    """Build a memory_persistent instance whose calls read and write the given store.
+
+    Args:
+        store: The session store of each call (the instance builds one per call
+            from its settings and its state; ``_store`` stands in for that).
+
+    Returns:
+        (inst, fake_instance).
+    """
+    inst, fake = _build('memory_persistent', types.SimpleNamespace(redis=None))
+    inst._store = lambda: store
+    inst.open(None)
+    return inst, fake
+
+
+def _deliveries(fake, lane, write, payload):
+    """Run one handler call under the engine rule and collect what reached downstream.
+
+    Args:
+        fake: The node's FakeInstance.
+        lane: The lane to collect.
+        write: Zero-argument callable that runs the handler.
+        payload: What the engine's default forward would deliver.
+
+    Returns:
+        Every payload delivered on the lane.
+    """
+    delivered = []
+    _simulate_engine_dispatch(write, lambda: delivered.append(payload))
+    delivered.extend(fake.delivered.get(lane, []))
+    return delivered
+
+
+def test_memory_persistent_question_delivered_once_without_session():
+    """With no session id the question passes through, once, and no session is made."""
+    store = _StubMemoryStore()
+    inst, fake = _memory(store)
+    question = FakeQuestion()
+
+    delivered = _deliveries(fake, 'questions', lambda: inst.writeQuestions(question), question)
+
+    assert len(delivered) == 1, f'questions lane delivered {len(delivered)} questions, expected 1'
+    assert store.sessions == {}
+
+
+def test_memory_persistent_question_delivered_once_with_invalid_session():
+    """A rejected session_id is dropped, and the unenriched copy is delivered once."""
+    inst, fake = _memory(_StubMemoryStore())
+    question = _SessionQuestion({'session_id': 'bad id!'})
+
+    delivered = _deliveries(fake, 'questions', lambda: inst.writeQuestions(question), question)
+
+    assert len(delivered) == 1, f'questions lane delivered {len(delivered)} questions, expected 1'
+    assert 'memory_context' not in delivered[0].metadata
+    assert inst._current_session_id is None
+
+
+def test_memory_persistent_delivers_only_the_enriched_question():
+    """The copy carrying the session's memory is delivered, and the original is not."""
+    inst, fake = _memory(_StubMemoryStore({'sess-1': {'topic': 'invoices'}}))
+    question = _SessionQuestion({'session_id': 'sess-1'})
+
+    delivered = _deliveries(fake, 'questions', lambda: inst.writeQuestions(question), question)
+
+    assert len(delivered) == 1, (
+        f'questions lane delivered {len(delivered)} questions. The enriched copy and the '
+        f'original both arrive unless writeQuestions suppresses the default forward'
+    )
+    assert delivered[0] is not question
+    assert delivered[0].metadata['memory_context'] == {'topic': 'invoices'}
+    assert 'memory_context' not in question.metadata
+
+
+def test_memory_persistent_answer_delivered_once_without_session():
+    """With no session id the answer passes through, once, and nothing is stored."""
+    store = _StubMemoryStore()
+    inst, fake = _memory(store)
+    answer = _SessionAnswer({})
+
+    delivered = _deliveries(fake, 'answers', lambda: inst.writeAnswers(answer), answer)
+
+    assert len(delivered) == 1, f'answers lane delivered {len(delivered)} answers, expected 1'
+    assert store.sessions == {}
+
+
+def test_memory_persistent_answer_delivered_once_with_invalid_session():
+    """A rejected session_id stores nothing, and the answer is delivered once."""
+    store = _StubMemoryStore()
+    inst, fake = _memory(store)
+    answer = _SessionAnswer({'session_id': 'bad id!'})
+
+    delivered = _deliveries(fake, 'answers', lambda: inst.writeAnswers(answer), answer)
+
+    assert len(delivered) == 1, f'answers lane delivered {len(delivered)} answers, expected 1'
+    assert store.sessions == {}
+
+
+def test_memory_persistent_stored_answer_delivered_once():
+    """The answer is stored in its session and delivered once."""
+    store = _StubMemoryStore({'sess-1': {}})
+    inst, fake = _memory(store)
+    answer = _SessionAnswer({'session_id': 'sess-1'}, text='42')
+
+    delivered = _deliveries(fake, 'answers', lambda: inst.writeAnswers(answer), answer)
+
+    assert len(delivered) == 1, (
+        f'answers lane delivered {len(delivered)} answers. The stored copy and the original '
+        f'both arrive unless writeAnswers suppresses the default forward'
+    )
+    assert store.sessions['sess-1'] == {'last_answer': '42', 'answer_count': 1}

@@ -1,0 +1,43 @@
+{
+	"title": "Vertex AI Vector Search",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_vertex_search://",
+	"classType": ["tool"],
+	"capabilities": ["noremote", "invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_vertex_search",
+	"prefix": "vertex",
+	"description": ["A processing component that interacts with Google Vertex AI Vector Search."],
+	"icon": "vertex.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_vertex_search",
+	"invoke": {},
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions. Authentication comes from the shared GCP
+	//		definitions (gcp.authType selects ADC or a service account key).
+	//
+	"propertyDefinitions": {
+		"vertex.location": {
+			"type": "string",
+			"title": "Location",
+			"default": "us-central1",
+			"minLength": 1,
+			"description": "The Google Cloud region, e.g. us-central1."
+		},
+		"vertex.indexEndpointId": {
+			"type": "string",
+			"title": "Index Endpoint ID",
+			"description": "The ID of the Vector Search Index Endpoint.",
+			"required": true
+		},
+		"vertex.deployedIndexId": {
+			"type": "string",
+			"title": "Deployed Index ID",
+			"description": "The ID of the deployed index.",
+			"required": true
+		}
+	},
+	"properties": ["type", "gcp.authType", "gcp.projectId", "vertex.location", "vertex.indexEndpointId", "vertex.deployedIndexId"]
+}

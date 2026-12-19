@@ -1,0 +1,94 @@
+{
+	"title": "CrewAI Manager",
+	"version": "1.0.0",
+	"protocol": "rocketride.agent_crewai_manager://",
+	"classType": ["agent", "tool"],
+	"capabilities": ["invoke"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.agent_crewai.crewai_manager",
+	"prefix": "agent",
+	"description": ["Multi-agent manager using CrewAI hierarchical process.", "Fans out to connected CrewAI Subagent nodes, assembles a Crew, and synthesizes their outputs.", "Can be invoked as a tool (`<nodeId>.run_agent`) for nested orchestration."],
+	"icon": "crewai.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/agent_crewai/crewai_manager",
+	"invoke": {
+		"llm": {
+			"description": "LLM used by the manager agent",
+			"min": 1
+		},
+		"crewai": {
+			"description": "Connected CrewAI Subagent nodes",
+			"min": 1
+		},
+		"tool": {
+			"description": "Cross-cutting tools available to the manager itself (via control-plane invoke)",
+			"min": 0
+		}
+	},
+	"lanes": {
+		"questions": ["answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. Every field is stored flat; the manager
+	//		Agent fields are always declared.
+	//
+	"propertyDefinitions": {
+		"agent_description": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "Agent description",
+			"default": "",
+			"description": "What this manager + its sub-agent crew does. Used by parent agents that call this manager as a tool via `<nodeId>.run_agent` to decide when to invoke it."
+		},
+		"instructions": {
+			"param": true,
+			"tool": false,
+			"type": "array",
+			"title": "Instructions",
+			"description": "Additional instructions to guide the manager's delegation strategy.",
+			"item": { "name": "instruction", "type": "string", "format": "textarea" }
+		},
+		"require_tool_call": {
+			"param": true,
+			"tool": true,
+			"type": "boolean",
+			"title": "Require tool call",
+			"default": false,
+			"description": "Require at least one tool call (including calls delegated to sub-agents) before answering. When on, a run that answers without any tool invocation fails with a guard error. Use for determinism-critical pipelines where an ungrounded or narrated answer must never be delivered. Off by default."
+		},
+		"goal": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"format": "textarea",
+			"title": "Manager Goal",
+			"description": "What the manager is trying to achieve. Maps to CrewAI Agent(goal=...).",
+			"default": ""
+		},
+		"backstory": {
+			"param": true,
+			"tool": true,
+			"type": "string",
+			"format": "textarea",
+			"title": "Manager Backstory",
+			"description": "Background context for the manager's persona. Maps to CrewAI Agent(backstory=...).",
+			"default": ""
+		},
+		"planning": {
+			"param": false,
+			"tool": false,
+			"type": "boolean",
+			"title": "Crew Planning",
+			"description": "Run CrewAI's planner before the crew executes, adding a step-by-step plan to each task. Off by default: the planner requires the LLM to return JSON matching CrewAI's plan schema, and a model that answers in prose instead fails the whole run with <b>Failed to get the Planning output</b>. It also costs one extra LLM call per kickoff. Enable only with a model that reliably emits well-formed JSON.",
+			"default": false
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["type", "agent_description", "instructions", "require_tool_call", "goal", "backstory", "planning"]
+}

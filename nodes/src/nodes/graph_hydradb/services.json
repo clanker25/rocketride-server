@@ -1,0 +1,119 @@
+{
+	//
+	// Required: The displayable name of this node
+	//
+	"title": "HydraDB",
+	"version": "1.0.0",
+	//
+	// Required: The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.db_hydradb://",
+	//
+	// Required: Class type of the node - a database that is also an agent-callable tool
+	//
+	"classType": ["graph", "database", "tool"],
+	//
+	// Required: Capabilities are flags that change engine behavior.
+	//   noremote - holds a client to its connection, so it pins to the local worker (per db_neo4j/db_arango)
+	//   invoke   - agent-invocable tool node. NOTE: unlike db_neo4j/db_arango there is NO "invoke": {llm}
+	//              block below - HydraDB retrieves natively (no NL-to-query translation), so no LLM is consumed.
+	//
+	"capabilities": ["noremote", "invoke"],
+	//
+	// Optional: Register a filter factory
+	//
+	"register": "filter",
+	//
+	// Optional: The physical node runtime
+	//
+	"node": "python",
+	//
+	// Optional: The python module path (must be nodes.<dir_name>)
+	//
+	"path": "nodes.graph_hydradb",
+	//
+	// Required: The prefix map used when converting URLs <=> paths (unique across the catalog)
+	//
+	"prefix": "hydradb",
+	//
+	// Optional: Description of this driver
+	//
+	"description": ["A database/tool node for HydraDB, a managed graph + memory store. ", "Exposes agent-callable tools to store text as memories (with automatic knowledge-graph ", "extraction) and recall graph-enriched context by natural-language query. Retrieval is ", "HydraDB's native server-side search - no embeddings or query language required."],
+	//
+	// Optional: The UI icon (co-located svg)
+	//
+	"icon": "hydradb.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/graph_hydradb",
+	//
+	// Optional: Lanes - this MVP is a pure agent-tool surface, so no data-flow lanes.
+	//
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions. Every field is stored flat; the
+	//		database is required. The database and the collection are the
+	//		node's own settings, never a call's, so a call cannot point the
+	//		node at another collection. The API key and the endpoint are the
+	//		connection's (see "credentials" below), never the node's.
+	//
+	"propertyDefinitions": {
+		"hydradb.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"secret": false,
+			"required": true
+		},
+		"hydradb.customEndpoint": {
+			"type": "string",
+			"title": "Custom endpoint (optional)",
+			"description": "The provider's API at another address: a self-hosted or private deployment, a regional endpoint, or an emulator, such as https://api.example.internal. Empty, the provider's usual endpoint. The connection's key is sent there.",
+			"format": "url"
+		},
+		"hydradb.caCertificate": {
+			"type": "string",
+			"title": "CA certificate (optional)",
+			"description": "The PEM certificate of the CA that issued a private HydraDB deployment's certificate (its Custom endpoint's), as REQUESTS_CA_BUNDLE gave it before. The connection then trusts this CA and the server's outbound CA (its operator's setting) only, not the public roots. Leave it empty to trust the usual roots and the server's outbound CA. A self-signed certificate is given here as its own CA. At most 64 KB.",
+			"format": "textarea",
+			"role": "ca"
+		},
+		"hydradb.database": {
+			"type": "string",
+			"title": "Database",
+			"description": "HydraDB database - the space that stores your context. Create one in the HydraDB dashboard.",
+			"required": true
+		},
+		"hydradb.collection": {
+			"type": "string",
+			"title": "Collection",
+			"default": "default",
+			"minLength": 1,
+			"description": "Collection scope within the database (per-user/workspace partition for memories). Every tool call stays in it: a call cannot name another."
+		},
+		"hydradb.max_results": {
+			"type": "integer",
+			"title": "Max results",
+			"default": 20,
+			"minimum": 1,
+			"maximum": 100,
+			"description": "Default maximum number of results returned by recall_memory.",
+			"param": true
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["hydradb.database", "hydradb.collection", "hydradb.max_results"],
+	//
+	// Optional:
+	//     The fields of this node's own hydradb connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('hydradb')
+	//
+	"credentials": {
+		"type": "hydradb",
+		"label": "HydraDB",
+		"description": "The HydraDB API, with an API key: HydraDB's own, or a private deployment at the connection's Custom endpoint. It has no scopes: a node reaches every database and collection the key can, since HydraDB takes them in a form field, a JSON body or a query, never in the path.",
+		"properties": ["hydradb.apikey", "hydradb.customEndpoint", "hydradb.caCertificate"]
+	}
+}

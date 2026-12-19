@@ -1,0 +1,419 @@
+{
+	"title": "Masky",
+	"version": "1.0.0",
+	"protocol": "rocketride.tool_masky://",
+	"classType": ["video", "tool"],
+	"capabilities": ["invoke", "experimental"],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.tool_masky",
+	"prefix": "masky",
+	"icon": "masky.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/tool_masky",
+	"description": ["Masky AI avatars that speak, plus scene video, images and live conversations.", "Use it as an agent tool covering the Masky API, or as a pipeline step that turns text into a talking head, a scene clip, an image or a live-conversation turn.", "Requires a Masky API key from https://masky.ai/developer"],
+	"tile": ["Masky: ${parameters.tool_masky.action}"],
+	"lanes": {
+		"text": ["video", "audio", "image", "text"],
+		"questions": ["video", "audio", "image", "text"],
+		"answers": ["video", "audio", "image", "text"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The API key is a secret the account variable
+	//		supplies, or a Masky connection's when it is left empty. The pipeline
+	//		action is a plain choice, not a selector: the agent tools read every
+	//		render setting whatever the pipeline action is.
+	//
+	"propertyDefinitions": {
+		"tool_masky.apikey": {
+			"type": "string",
+			"title": "API Key",
+			"description": "Masky API key (mky_...). Get one at https://masky.ai/developer. Leave it empty to use a Masky connection (Settings > Agent Connections) instead.",
+			"secret": true,
+			"optional": true
+		},
+		"tool_masky_connection.apikey": {
+			"type": "string",
+			"title": "API Key",
+			"description": "Masky API key (mky_...). Get one at https://masky.ai/developer.",
+			"secret": true,
+			"required": true
+		},
+		"tool_masky_connection.endpoint": {
+			"type": "string",
+			"title": "Custom endpoint (optional)",
+			"description": "A Masky API at another address, such as a staging environment: its URL. Empty, Masky's own API (https://masky.ai/api). The node sends the key only to this endpoint.",
+			"format": "url"
+		},
+		"tool_masky.serverName": {
+			"type": "constant",
+			"title": "Server name",
+			"description": "Namespace prefix for the tools: <serverName>.list_avatars, <serverName>.speak, ...",
+			"default": "masky"
+		},
+		"tool_masky.baseUrl": {
+			"hidden": true,
+			"type": "string",
+			"title": "API base URL",
+			"description": "Masky API root. Change only to point at a staging environment.",
+			"default": "https://masky.ai/api",
+			"minLength": 1
+		},
+		"tool_masky.defaultAvatar": {
+			"param": true,
+			"optional": true,
+			"type": "string",
+			"title": "Default Avatar",
+			"description": "Avatar id or @handle used when a call or pipeline record names none. Find ids with masky.list_avatars.",
+			"default": ""
+		},
+		"tool_masky.defaultLook": {
+			"param": true,
+			"optional": true,
+			"type": "string",
+			"title": "Default Look",
+			"description": "A look_id from masky.list_looks, or a look image URL. Blank uses the avatar's default look.",
+			"default": ""
+		},
+		"tool_masky.language": {
+			"param": true,
+			"type": "string",
+			"title": "Language",
+			"description": "Spoken language code, e.g. en, es, fr.",
+			"default": "en",
+			"minLength": 2
+		},
+		"tool_masky.maxCreditsPerCall": {
+			"type": "number",
+			"title": "Max Credits per Call",
+			"description": "Cost guard: refuse any render whose estimate is higher. 0 turns the guard off.",
+			"default": 1.0,
+			"minimum": 1
+		},
+		"tool_masky.timeoutSec": {
+			"param": true,
+			"tool": false,
+			"type": "integer",
+			"title": "Render Timeout (seconds)",
+			"description": "Longest to wait for a render. Scene video can take about 3 minutes.",
+			"default": 300,
+			"minimum": 10
+		},
+		"tool_masky.pollIntervalSec": {
+			"param": true,
+			"tool": false,
+			"type": "integer",
+			"title": "Poll Interval (seconds)",
+			"default": 3,
+			"minimum": 1
+		},
+		"tool_masky.includeMediaUrls": {
+			"param": false,
+			"type": "boolean",
+			"title": "Include Media URLs in Tool Results",
+			"description": "Turn off when an agent calls this node: results then carry job ids only, so signed URLs stay out of the model's context. Pipeline receipts always include URLs.",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"tool_masky.readOnly": {
+			"type": "boolean",
+			"title": "Read-only mode",
+			"description": "When enabled, every agent tool that changes or spends anything (create, train, set, add, speak, generate, edit, conversations and turns, agent binding, visibility, rename, delete, restore) is hidden from the agent rather than merely refused. Listing, get, get_generation and estimate_cost remain. Does not affect the pipeline action. Safe for agents that should only inspect the account.",
+			"default": false,
+			"enum": [
+				[true, "Yes: read only"],
+				[false, "No: allow writes"]
+			]
+		},
+		"tool_masky.allowDelete": {
+			"type": "boolean",
+			"title": "Allow deletion",
+			"description": "Destructive: enable only when the agent is trusted to delete Masky conversations, turns and agent bindings. Deleted conversations can't be recovered.",
+			"default": false,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"tool_masky.allowPublicSharing": {
+			"type": "boolean",
+			"title": "Allow public sharing",
+			"description": "Off by default. When off, making an avatar or conversation public, creating a public avatar, and scene video with Share Page Public (agent tools and the scene_video action) are refused. Making something private is never gated.",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"tool_masky.action": {
+			"param": false,
+			"tool": true,
+			"type": "string",
+			"title": "Pipeline Action",
+			"description": "What the node does with each text record when it sits in a pipeline. Agent tool calls ignore this; the render settings below apply to the matching action and to the agent tools alike.",
+			"default": "talking_head",
+			"enum": [
+				["talking_head", "Talking head (avatar speaks the text)"],
+				["scene_video", "Scene video (text is the prompt)"],
+				["image", "Image (text is the prompt or edit instruction)"],
+				["live", "Live conversation turn"]
+			]
+		},
+		"tool_masky.output": {
+			"param": false,
+			"type": "string",
+			"title": "Output",
+			"description": "Talking head: video or voice only.",
+			"default": "video",
+			"enum": [
+				["video", "Video (lip-synced talking head)"],
+				["audio", "Audio (voice only)"]
+			]
+		},
+		"tool_masky.textMode": {
+			"param": true,
+			"type": "string",
+			"title": "Text Mode",
+			"description": "Talking head: Literal reads the text as written; Personality lets the avatar rephrase it in its own voice.",
+			"default": "literal",
+			"enum": [
+				["literal", "Literal"],
+				["personality", "Personality"]
+			]
+		},
+		"tool_masky.quality": {
+			"param": true,
+			"type": "string",
+			"title": "Quality",
+			"description": "Scene video: draft costs about 40% less; 1080p costs about twice 720p.",
+			"default": "720p-draft",
+			"enum": [
+				["720p-draft", "720p draft"],
+				["720p", "720p"],
+				["1080p-draft", "1080p draft"],
+				["1080p", "1080p"]
+			]
+		},
+		"tool_masky.aspectRatio": {
+			"param": false,
+			"type": "string",
+			"title": "Aspect Ratio",
+			"description": "Scene video.",
+			"default": "16:9",
+			"enum": [
+				["16:9", "16:9 landscape"],
+				["9:16", "9:16 portrait"],
+				["4:3", "4:3"],
+				["3:4", "3:4"],
+				["3:2", "3:2"],
+				["2:3", "2:3"],
+				["1:1", "1:1 square"]
+			]
+		},
+		"tool_masky.fps": {
+			"param": true,
+			"type": "integer",
+			"title": "Frame Rate",
+			"description": "Scene video.",
+			"default": 24,
+			"enum": [
+				[24, "24 fps"],
+				[48, "48 fps"]
+			]
+		},
+		"tool_masky.durationSec": {
+			"param": true,
+			"type": "integer",
+			"title": "Duration (seconds)",
+			"description": "Scene video: 1 to 20. Ignored when a speech line is set; the line sets the length.",
+			"default": 5,
+			"minimum": 0,
+			"maximum": 20
+		},
+		"tool_masky.seed": {
+			"param": true,
+			"optional": true,
+			"type": "integer",
+			"title": "Seed",
+			"description": "Scene video, optional. The same seed and prompt give a similar clip.",
+			"minimum": 0
+		},
+		"tool_masky.silent": {
+			"param": true,
+			"type": "boolean",
+			"title": "Silent",
+			"description": "Scene video: render the clip without an audio track.",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"tool_masky.expandPrompt": {
+			"param": true,
+			"type": "boolean",
+			"title": "Expand Prompt",
+			"description": "Scene video: let Masky enrich the prompt. Turn off to use it word for word.",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		},
+		"tool_masky.share": {
+			"type": "string",
+			"title": "Share Page",
+			"description": "Scene video: Masky creates a share page for every clip; choose who can open it.",
+			"default": "private",
+			"enum": [
+				["private", "Private"],
+				["public", "Public"]
+			]
+		},
+		"tool_masky.sourceImageUrl": {
+			"param": true,
+			"optional": true,
+			"type": "string",
+			"title": "Source Image URL",
+			"description": "Scene video and Image, optional public http(s) image. Scene video animates it; Image edits it, using the incoming text as the instruction.",
+			"default": ""
+		},
+		"tool_masky.speechLine": {
+			"param": false,
+			"optional": true,
+			"type": "string",
+			"title": "Speech Line",
+			"description": "Scene video, optional, up to 300 characters. The clip speaks it in the avatar's voice (not lip-synced) and it sets the length.",
+			"default": ""
+		},
+		"tool_masky.engine": {
+			"param": true,
+			"type": "string",
+			"title": "Generation Engine",
+			"description": "Image: Ideogram costs about 3x the default.",
+			"default": "default",
+			"enum": [
+				["default", "Default"],
+				["ideogram", "Ideogram"]
+			]
+		},
+		"tool_masky.editEngine": {
+			"param": false,
+			"type": "string",
+			"title": "Edit Engine",
+			"description": "Image: used when a source image URL is set. Qwen costs about 3x the default.",
+			"default": "default",
+			"enum": [
+				["default", "Default"],
+				["qwen", "Qwen"]
+			]
+		},
+		"tool_masky.conversation": {
+			"param": true,
+			"optional": true,
+			"type": "string",
+			"title": "Conversation",
+			"description": "Live: an existing conversation slug (c-..). Blank gives each caller a conversation of their own, created on their first record and kept for their later requests (seven days after its last use); its share and live URLs go out on the text lane.",
+			"default": ""
+		},
+		"tool_masky.turnMode": {
+			"param": false,
+			"type": "string",
+			"title": "Turn Mode",
+			"description": "Live: Chat lets the avatar answer the text; Speak has it say the text as written.",
+			"default": "chat",
+			"enum": [
+				["chat", "Chat"],
+				["speak", "Speak"]
+			]
+		},
+		"tool_masky.turnOutput": {
+			"param": true,
+			"type": "string",
+			"title": "Turn Output",
+			"description": "Live.",
+			"default": "audio",
+			"enum": [
+				["audio", "Audio"],
+				["video", "Video"]
+			]
+		},
+		"tool_masky.waitForTurn": {
+			"param": false,
+			"type": "boolean",
+			"title": "Wait for Each Turn",
+			"description": "Live: wait for each turn to render before sending the next.",
+			"default": true,
+			"enum": [
+				[true, "Yes"],
+				[false, "No"]
+			]
+		}
+	},
+	"properties": [
+		"type",
+		"tool_masky.serverName",
+		"tool_masky.baseUrl",
+		"tool_masky.apikey",
+		"tool_masky.action",
+		"tool_masky.defaultAvatar",
+		"tool_masky.defaultLook",
+		"tool_masky.language",
+		"tool_masky.readOnly",
+		"tool_masky.allowDelete",
+		"tool_masky.allowPublicSharing",
+		"tool_masky.maxCreditsPerCall",
+		"tool_masky.timeoutSec",
+		"tool_masky.pollIntervalSec",
+		"tool_masky.includeMediaUrls",
+		"tool_masky.output",
+		"tool_masky.textMode",
+		"tool_masky.quality",
+		"tool_masky.aspectRatio",
+		"tool_masky.fps",
+		"tool_masky.durationSec",
+		"tool_masky.seed",
+		"tool_masky.silent",
+		"tool_masky.expandPrompt",
+		"tool_masky.share",
+		"tool_masky.sourceImageUrl",
+		"tool_masky.speechLine",
+		"tool_masky.engine",
+		"tool_masky.editEngine",
+		"tool_masky.conversation",
+		"tool_masky.turnMode",
+		"tool_masky.turnOutput",
+		"tool_masky.waitForTurn"
+	],
+	"test": {
+		"requires": ["ROCKETRIDE_MASKY_KEY"],
+		"profiles": ["default"],
+		"outputs": [],
+		"cases": [
+			{
+				"name": "Masky node starts with a real key and skips an empty record",
+				"text": "   "
+			}
+		]
+	},
+	//
+	// Optional:
+	//		The connection mode (no API key in the node): a Masky connection the
+	//		server holds, its key and an optional custom endpoint. The node fetches
+	//		it when it starts, with self.server.credentials('masky'), and sends the
+	//		key only to the connection's endpoint (Masky's own API when it names
+	//		none); a base URL of the node's own beside it is refused. A node with
+	//		its own key asks for no connection and runs as before. "when": only a
+	//		node whose key is absent, or empty once resolved (null), asks.
+	//
+	"credentials": {
+		"type": "masky",
+		"label": "Masky",
+		"description": "The Masky API (masky.ai), with an API key (mky_...) from https://masky.ai/developer: Masky's own API, or another endpoint at the connection's custom endpoint. The node sends the key only to that endpoint.",
+		"properties": ["tool_masky_connection.apikey", "tool_masky_connection.endpoint"],
+		"when": { "apikey": [null] }
+	}
+}
