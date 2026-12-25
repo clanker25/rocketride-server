@@ -1,0 +1,298 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Pinecone",
+	"version": "1.0.0",
+	//
+	// Required:
+	//     The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.pinecone://",
+	"permission": "destructive",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["store", "tool"],
+	//
+	// Required:
+	//     Capabilities are flags that change the behavior of the underlying
+	//     engine. "invoke" lets agents call the vector DB tools exposed via
+	//     VectorStoreToolMixin (search, upsert, delete).
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//     The node is the actual physical node to instantiate - if
+	//     not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//     The path is the executable/script code - it is node dependent
+	//     and is optional for most node
+	//
+	"path": "nodes.store_pinecone",
+	//
+	// Required:
+	//     The prefix map when added/removed when convertting URLs <=> paths
+	//
+	"prefix": "Pinecone Vector Store",
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	//
+	// Optional:
+	//		Description to of this driver
+	//
+	"description": ["A component that connects to the Pinecone vector database for storing and retrieving ", "high-dimensional embeddings. It enables efficient similarity search, indexing, and ", "management of vectorized data, such as text or image embeddings. Configurable with ", "API credentials, index settings, and metadata filtering, the component supports fast ", "and scalable operations across large embedding datasets. Ideal for semantic search, ", "recommendation systems, and retrieval-augmented generation workflows."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "pinecone.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/store_pinecone",
+	//
+	//
+	//  Optional:
+	//      Rendering hints to the UI which indicate which fields of
+	//      the configuration should be used to display information
+	"tile": ["Collection: ${parameters.pinecone.collection}"],
+	//
+	// Optional:
+	//      As a pipe component, define what this pipe component takes
+	//      and what it produces
+	//
+	"lanes": {
+		"documents": [],
+		"questions": ["documents", "answers", "questions"]
+	},
+	//
+	// Test configuration for automated node testing
+	//
+	"test": {
+		//
+		// The connection the test adds to the keyring and chooses for the
+		// node (the node's config names none): its fields, what it allows and
+		// its secret fields, as rrext_credentials create takes them (a mode's
+		// own field under <mode>.<name>). A serverless index on AWS, as the
+		// node always created. Its collections cover the node's default
+		// collection, which the cases write to
+		//
+		"connection": {
+			"fields": { "credentialMode": "serverlessAws", "serverlessAws.region": "us-east-1" },
+			"scopes": { "collection": ["rocketride"] },
+			"secretFields": { "apikey": "mock-pinecone-placeholder-for-tests" } // gitleaks:allow (a dummy key: the mocked SDK never reads it)
+		},
+		"cases": [
+			{
+				"name": "Add document to store",
+				"documents": [
+					{
+						"page_content": "The capital of France is Paris.",
+						"metadata": {
+							"objectId": "test-doc-1",
+							"nodeId": "test-node",
+							"parent": "/test",
+							"chunkId": 0,
+							"isDeleted": false
+						},
+						"embedding": [0.1, 0.2, 0.3, 0.4, 0.5],
+						"embedding_model": "test-model"
+					}
+				],
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"contains": "capital of France"
+					}
+				}
+			},
+			{
+				"name": "Search with question",
+				"questions": {
+					"type": "semantic",
+					"questions": [
+						{
+							"text": "What is the capital of France?",
+							"embedding": [0.1, 0.2, 0.3, 0.4, 0.5],
+							"embedding_model": "test-model"
+						}
+					]
+				},
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"contains": "Paris",
+						"property": [
+							{ "path": "[0].score", "greaterThanOrEqual": 0.5 },
+							{ "path": "[0].metadata.objectId", "equals": "test-doc-1" }
+						]
+					}
+				}
+			}
+		]
+	},
+	//
+	// Optional:
+	//     Local property definitions. Everything about the account is the
+	//     connection's (see "credentials" below): the key (required, as
+	//     Pinecone has no local server), the kind of index the node creates
+	//     (its credential mode) with where it is created, and the
+	//     collections it may reach. The node keeps only its own use of the
+	//     account: the score, the collection and the tool name.
+	//
+	"propertyDefinitions": {
+		"pinecone.apikey": {
+			"base": "vector.apikey",
+			"required": false
+		},
+		//
+		//	The connection's credential mode: the kind of index the node creates
+		//	for a collection that does not exist yet, and where. An existing
+		//	index is used as it is. Pinecone's serverless regions and pod
+		//	environments are those of docs.pinecone.io/guides/indexes/index-configuration
+		//	and docs.pinecone.io/guides/legacy/pod-based-indexes/understanding-pod-based-indexes
+		//	(read 2026-12-23)
+		//
+		"pinecone.credentialMode": {
+			"name": "credentialMode",
+			"type": "string",
+			"title": "Type of Pinecone index",
+			"description": "The kind of index the node creates for a collection that does not exist yet, and where: a serverless index on AWS, Google Cloud or Azure, or a pod-based index. An index that already exists is used as it is.",
+			"default": "serverlessAws",
+			"enum": {
+				"serverlessAws": {
+					"title": "Serverless index on AWS",
+					"properties": ["pinecone.serverlessAws.region"]
+				},
+				"serverlessGcp": {
+					"title": "Serverless index on Google Cloud",
+					"properties": ["pinecone.serverlessGcp.region"]
+				},
+				"serverlessAzure": {
+					"title": "Serverless index on Azure",
+					"properties": ["pinecone.serverlessAzure.region"]
+				},
+				"pod": {
+					"title": "Pod-based index",
+					"properties": ["pinecone.pod.environment", "pinecone.pod.podType"]
+				}
+			}
+		},
+		//
+		//	The common AWS Region, its sentence reworded: the common one speaks
+		//	of the AWS nodes' requests, and here it is where Pinecone creates
+		//	the index
+		//
+		"pinecone.serverlessAws.region": {
+			"base": "aws.region",
+			"description": "The AWS Region Pinecone creates a new serverless index in, such as us-east-1. Pinecone serves serverless indexes in some Regions only, and on the Starter plan in us-east-1 only; an index's Region cannot be changed once it is created."
+		},
+		"pinecone.serverlessGcp.region": {
+			"type": "string",
+			"title": "Region",
+			"description": "The Google Cloud region Pinecone creates a new serverless index in. An index's region cannot be changed once it is created.",
+			"default": "us-central1",
+			"required": false,
+			"enum": [
+				["us-central1", "Iowa (us-central1)"],
+				["europe-west4", "Netherlands (europe-west4)"]
+			]
+		},
+		"pinecone.serverlessAzure.region": {
+			"type": "string",
+			"title": "Region",
+			"description": "The Azure region Pinecone creates a new serverless index in. An index's region cannot be changed once it is created.",
+			"default": "eastus2",
+			"required": true,
+			"enum": [["eastus2", "Virginia (eastus2)"]]
+		},
+		"pinecone.pod.environment": {
+			"type": "string",
+			"title": "Environment",
+			"description": "The Pinecone environment a new pod-based index is created in: the cloud region its pods run in. Pod-based indexes are a legacy kind of index.",
+			"default": "us-east1-gcp",
+			"required": true,
+			"enum": [
+				["us-east1-gcp", "us-east1-gcp"],
+				["us-west1-gcp", "us-west1-gcp"],
+				["us-central1-gcp", "us-central1-gcp"],
+				["us-west4-gcp", "us-west4-gcp"],
+				["us-east4-gcp", "us-east4-gcp"],
+				["northamerica-northeast1-gcp", "northamerica-northeast1-gcp"],
+				["asia-northeast1-gcp", "asia-northeast1-gcp"],
+				["asia-southeast1-gcp", "asia-southeast1-gcp"],
+				["eu-west1-gcp", "eu-west1-gcp"],
+				["eu-west4-gcp", "eu-west4-gcp"],
+				["us-east-1-aws", "us-east-1-aws"],
+				["eastus-azure", "eastus-azure"]
+			]
+		},
+		"pinecone.pod.podType": {
+			"type": "string",
+			"title": "Pod type",
+			"description": "The type and size of the pod a new pod-based index is created on: s1 (storage-optimized), p1 (performance-optimized) or p2 (highest throughput, no sparse values), each in size x1, x2, x4 or x8.",
+			"default": "p1.x1",
+			"required": true,
+			"enum": [
+				["s1.x1", "s1.x1"],
+				["s1.x2", "s1.x2"],
+				["s1.x4", "s1.x4"],
+				["s1.x8", "s1.x8"],
+				["p1.x1", "p1.x1"],
+				["p1.x2", "p1.x2"],
+				["p1.x4", "p1.x4"],
+				["p1.x8", "p1.x8"],
+				["p2.x1", "p2.x1"],
+				["p2.x2", "p2.x2"],
+				["p2.x4", "p2.x4"],
+				["p2.x8", "p2.x8"]
+			]
+		},
+		"pinecone.collection": {
+			"type": "string",
+			"title": "Collection",
+			"description": "Enter the name of the collection. Accepted are: Lower case, alphanumeric characters, hyphens",
+			"default": "rocketride",
+			"param": true,
+			"tool": false
+		},
+		"pinecone.serverName": {
+			"type": "string",
+			"title": "Tool Server Name",
+			"description": "Label for this store in tool-response messages (for example, a refused write names pinecone.delete). Pipeline agents address the available functions as node-id.function; apps use the function name and node ID. Changing this label does not change those addresses. See the node README for the available functions and their tool-exposure and write-permission settings.",
+			"default": "pinecone",
+			"minLength": 1,
+			"param": true,
+			"tool": false
+		}
+	},
+	//
+	// Required:
+	//     Defines the properties shown in the node's config panel, in order
+	//
+	"properties": [{ "base": "vector.score", "param": false }, "pinecone.collection", "pinecone.serverName"],
+	//
+	// Optional:
+	//     The fields of this node's own pinecone connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('pinecone')
+	//
+	"credentials": {
+		"type": "pinecone",
+		"label": "Pinecone",
+		"description": "A Pinecone project: its API key, the kind of index the node creates and where (a serverless index on AWS, Google Cloud or Azure with its region, or a pod-based index with its environment and pod type), and the collections (indexes) the connection may reach.",
+		"properties": ["pinecone.apikey", "pinecone.credentialMode"],
+		"scopes": [{ "field": "collection", "segment": true }]
+	}
+}

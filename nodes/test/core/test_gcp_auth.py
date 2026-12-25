@@ -1,0 +1,311 @@
+"""
+Unit tests for the shared GCP credential resolver (core/gcp_auth.py).
+
+A node's credentials are always its connection's service account key, and its
+project the connection's Project ID, else the one the key names; the engine
+host's own identity is never used.
+Pure logic, no server or live API needed:
+
+    pytest nodes/test/core/test_gcp_auth.py -v
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+import sys
+import types
+from pathlib import Path
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+# core/ is a flat dir of engine-loaded modules (no __init__.py) and nodes/src is
+# not on pytest's pythonpath, so import the module by adding its dir to sys.path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src' / 'nodes' / 'core'))
+from gcp_auth import GCPAuthError, _DEFAULT_SCOPES, connection_project, get_gcp_credentials  # noqa: E402
+
+_MISSING = object()
+
+# Slots that this file may load (real SDK or stub). Snapshot all four whether
+# or not the helper added them — a real google-auth install is imported in
+# place and must still be restored so later suites can resolve
+# nodes/test/mocks/google (see tool_google_workspace gmail mock SDK tests).
+_GOOGLE_AUTH_MODULES = (
+    'google',
+    'google.auth',
+    'google.oauth2',
+    'google.oauth2.service_account',
+)
+
+
+def _cannot_import(name: str) -> bool:
+    """True when ``name`` is not already loaded and cannot be found on disk.
+
+    A ``None`` entry in ``sys.modules`` is a failed import, not a loaded module.
+    """
+    if sys.modules.get(name) is not None:
+        return False
+    try:
+        return importlib.util.find_spec(name) is None
+    except (ImportError, ModuleNotFoundError, ValueError):
+        return True
+
+
+def _install_google_auth_stubs() -> tuple[list[str], list[tuple[Any, str, Any]]]:
+    """Make ``google.auth`` and ``google.oauth2.service_account`` patchable.
+
+    CI's engine pytest process does not install per-node requirements, so
+    google-auth is often missing. ``RR_MOCK`` also ships ``google.oauth2``
+    without ``google.auth``, so ``import google.auth`` fails even when oauth2
+    is present.
+
+    Only stub modules that cannot be imported. Do not replace a real
+    ``google.auth`` that is installed but not yet loaded, and do not touch
+    native modules such as ``google.protobuf`` (unloading those crashes
+    Windows workers).
+    """
+    added: list[str] = []
+    attrs: list[tuple[Any, str, Any]] = []
+
+    def _set_attr(parent: Any, name: str, value: Any) -> None:
+        attrs.append((parent, name, getattr(parent, name, _MISSING)))
+        setattr(parent, name, value)
+
+    google = sys.modules.get('google')
+    if google is None:
+        if _cannot_import('google'):
+            google = types.ModuleType('google')
+            google.__path__ = []  # namespace package
+            sys.modules['google'] = google
+            added.append('google')
+        else:
+            google = importlib.import_module('google')
+
+    if google is not None and _cannot_import('google.auth'):
+        auth = types.ModuleType('google.auth')
+        sys.modules['google.auth'] = auth
+        added.append('google.auth')
+        _set_attr(google, 'auth', auth)
+
+    if google is not None and _cannot_import('google.oauth2'):
+        oauth2 = types.ModuleType('google.oauth2')
+        oauth2.__path__ = []
+        sys.modules['google.oauth2'] = oauth2
+        added.append('google.oauth2')
+        _set_attr(google, 'oauth2', oauth2)
+
+    oauth2 = sys.modules.get('google.oauth2')
+    if oauth2 is not None and _cannot_import('google.oauth2.service_account'):
+        sa = types.ModuleType('google.oauth2.service_account')
+
+        class Credentials:
+            def __init__(self, info=None, scopes=None):
+                self.info = info
+                self.scopes = scopes
+
+            @classmethod
+            def from_service_account_info(cls, info, scopes=None, **kwargs):
+                return cls(info=info, scopes=scopes)
+
+            def with_scopes(self, scopes):
+                return Credentials(info=self.info, scopes=scopes)
+
+        sa.Credentials = Credentials
+        sys.modules['google.oauth2.service_account'] = sa
+        added.append('google.oauth2.service_account')
+        _set_attr(oauth2, 'service_account', sa)
+
+    return added, attrs
+
+
+@pytest.fixture(autouse=True)
+def _google_auth_stubs():
+    """Install stubs when google-auth is missing; restore ``sys.modules`` after.
+
+    ``_install_google_auth_stubs`` only records names it *adds*. On a machine
+    where google-auth is installed it imports the real modules instead, and a
+    teardown that pops only ``added`` leaves them (and ``google.auth.*`` /
+    ``google.oauth2.*`` children) resident. That displaces
+    ``nodes/test/mocks/google`` for later suites, and leftover children
+    reconstruct a ``google`` namespace without ``auth``.
+
+    ``patch.dict(sys.modules, ..., clear=False)`` snapshots the whole mapping
+    and restores it, including those children. Already-loaded
+    ``google.protobuf`` stays in the snapshot — unloading it crashes Windows
+    workers. The four names are passed explicitly so a pre-existing real or
+    mock entry is restored even if this helper never added it.
+    """
+    saved = {name: sys.modules[name] for name in _GOOGLE_AUTH_MODULES if name in sys.modules}
+    with patch.dict(sys.modules, saved, clear=False):
+        added, attrs = _install_google_auth_stubs()
+        try:
+            yield
+        finally:
+            for parent, name, previous in reversed(attrs):
+                if previous is _MISSING:
+                    try:
+                        delattr(parent, name)
+                    except AttributeError:
+                        pass
+                else:
+                    setattr(parent, name, previous)
+            for name in reversed(added):
+                sys.modules.pop(name, None)
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _google_auth_modules_restored_after_file():
+    """Fail this file if any test leaves a real google-auth import behind."""
+    before = {name: sys.modules.get(name, _MISSING) for name in _GOOGLE_AUTH_MODULES}
+    yield
+    after = {name: sys.modules.get(name, _MISSING) for name in _GOOGLE_AUTH_MODULES}
+    leaked = [name for name in _GOOGLE_AUTH_MODULES if after[name] is not before[name]]
+    assert not leaked, (
+        f'test_gcp_auth left google-auth modules resident {leaked}; '
+        'sibling suites (tool_google_workspace) expect nodes/test/mocks/google'
+    )
+
+
+@pytest.mark.parametrize(
+    'key',
+    ['null', '[]', '"a string"', '42'],
+    ids=['null', 'array', 'string', 'number'],
+)
+def test_a_service_account_key_that_is_not_an_object_is_refused(key):
+    # A key of JSON null parses to None: it is refused as no key at all
+    with pytest.raises(GCPAuthError, match='not a JSON object'):
+        get_gcp_credentials(key)
+
+
+@pytest.mark.parametrize('key', ['', '   ', None], ids=['empty', 'blank', 'none'])
+def test_an_empty_key_is_refused(key):
+    # No key is never a reason to look for other credentials: it is refused
+    with pytest.raises(GCPAuthError, match='holds no service account key'):
+        get_gcp_credentials(key)
+
+
+def test_get_gcp_credentials_service_account_invalid_json():
+    with pytest.raises(GCPAuthError, match='Failed to parse the service account key'):
+        get_gcp_credentials('not-a-json')
+
+
+@patch('google.oauth2.service_account.Credentials.from_service_account_info')
+def test_get_gcp_credentials_service_account_success_raw_json(mock_from_info):
+    mock_creds = MagicMock()
+    mock_scoped = MagicMock()
+    mock_creds.with_scopes.return_value = mock_scoped
+    mock_from_info.return_value = mock_creds
+
+    creds, project_id = get_gcp_credentials('{"project_id": "test-project", "client_email": "test@example.com"}')
+
+    assert creds == mock_scoped
+    assert project_id == 'test-project'
+    mock_from_info.assert_called_once_with({'project_id': 'test-project', 'client_email': 'test@example.com'})
+    mock_creds.with_scopes.assert_called_once_with(_DEFAULT_SCOPES)
+
+
+@patch('google.oauth2.service_account.Credentials.from_service_account_info')
+def test_get_gcp_credentials_service_account_explicit_scopes(mock_from_info):
+    mock_creds = MagicMock()
+    mock_scoped = MagicMock()
+    mock_creds.with_scopes.return_value = mock_scoped
+    mock_from_info.return_value = mock_creds
+
+    scopes = ['https://www.googleapis.com/auth/datastore']
+    creds, project_id = get_gcp_credentials('{"project_id": "test-project"}', scopes=scopes)
+
+    assert creds == mock_scoped
+    assert project_id == 'test-project'
+    mock_creds.with_scopes.assert_called_once_with(scopes)
+
+
+@pytest.mark.parametrize(
+    ('key', 'project'),
+    [
+        ('{"project_id": "  test-project  "}', 'test-project'),
+        ('{"client_email": "test@example.com"}', None),
+        ('{"project_id": "   "}', None),
+        ('{"project_id": null}', None),
+    ],
+    ids=['trimmed', 'absent', 'blank', 'null'],
+)
+@patch('google.oauth2.service_account.Credentials.from_service_account_info')
+def test_the_project_is_the_one_the_key_names_or_none(mock_from_info, key, project):
+    # The caller decides what a key without a project means: Vertex refuses it, Cloud Storage needs none
+    mock_from_info.return_value = MagicMock()
+
+    _creds, project_id = get_gcp_credentials(key)
+
+    assert project_id == project
+
+
+@pytest.mark.parametrize(
+    ('fields', 'project'),
+    [
+        ({'projectId': '  project-b  '}, 'project-b'),
+        ({'projectId': ''}, 'project-a'),
+        ({'projectId': '   '}, 'project-a'),
+        ({'projectId': None}, 'project-a'),
+        ({}, 'project-a'),
+        ({'projectId': 'abcdef'}, 'abcdef'),
+        ({'projectId': 'a' * 30}, 'a' * 30),
+    ],
+    ids=['the connections, trimmed', 'empty', 'blank', 'null', 'absent', 'six characters', 'thirty characters'],
+)
+def test_the_project_is_the_connections_project_id_else_the_keys(fields, project):
+    assert connection_project(fields, 'project-a', 'Node') == project
+
+
+def test_with_no_project_id_and_none_in_the_key_there_is_no_project():
+    assert connection_project({'projectId': ''}, None, 'Node') is None
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        '..',
+        '.',
+        'project/b',
+        'projects/project-b',
+        '../project-b',
+        'Project-b',
+        '1project',
+        'project-',
+        'abcde',
+        'a' * 31,
+        'project b',
+        'project\nb',
+        'project_b',
+        'project.b',
+        'projéct-b',
+    ],
+)
+def test_a_project_id_that_is_not_a_google_project_id_is_refused_naming_the_field_not_the_value(value):
+    with pytest.raises(ValueError) as refused:
+        connection_project({'projectId': value}, 'project-a', 'Node')
+
+    assert str(refused.value).startswith(
+        "Node: the Google connection's Project ID (projectId) is not a Google Cloud project ID: "
+    )
+    assert value.strip() not in str(refused.value)
+
+
+def test_key_errors_do_not_require_google_auth():
+    """A key that cannot be read is refused before google-auth is imported.
+
+    Mark only the google-auth import targets as missing. Do not unload
+    ``google.protobuf`` / ``google.cloud`` — popping those native modules
+    crashes Windows pytest workers.
+    """
+    blocked = {
+        'google.auth': None,
+        'google.oauth2': None,
+        'google.oauth2.service_account': None,
+    }
+    with patch.dict(sys.modules, blocked, clear=False):
+        with pytest.raises(GCPAuthError, match='holds no service account key'):
+            get_gcp_credentials('')
+        with pytest.raises(GCPAuthError, match='Failed to parse the service account key'):
+            get_gcp_credentials('not-a-json')

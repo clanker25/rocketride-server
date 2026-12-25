@@ -1,0 +1,139 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Aparavi AQL",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.aparavi_aql://",
+	"permission": "read",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": [
+		"database",
+		"tool"
+	],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": [
+		"noremote",
+		"invoke"
+	],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified.
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code
+	//
+	"path": "nodes.aparavi_aql",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "aparavi",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": [
+		"Queries the Aparavi data governance platform using AQL (Aparavi Query Language). ",
+		"Accepts natural-language questions, generates AQL SELECT statements via the ",
+		"connected LLM, and returns file metadata rows from the Aparavi STORE table. ",
+		"Schema is fixed, no dynamic introspection required."
+	],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "aparavi-aql.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/aparavi_aql",
+	//
+	// Optional:
+	//		Defines the invoke connections that may/must be connected
+	//
+	"invoke": {
+		"llm": {
+			"description": "LLM used to generate AQL queries from natural language",
+			"min": 1
+		}
+	},
+	//
+	//	Optional:
+	//		Pure tool node: no pipeline lanes
+	//
+	"lanes": {},
+	//
+	// Optional:
+	//		Local property definitions. The server URL and the login are the
+	//		node's Aparavi connection's: the aparavi_connection.* fields, which
+	//		only the credentials block below uses. The data description is the
+	//		node's own, stored flat.
+	//
+	"propertyDefinitions": {
+		"aparavi.db_description": {
+			"type": "string",
+			"format": "textarea",
+			"title": "Data description",
+			"param": true,
+			"tool": false,
+			"default": "",
+			"description": "What is this data used for? Describe its content and purpose, this helps the LLM generate more accurate AQL queries."
+		},
+		"aparavi_connection.url": {
+			"type": "string",
+			"title": "Aparavi Server URL",
+			"description": "Base URL of the Aparavi server, e.g. https://aparavi.example.com. The node sends the login only to this server.",
+			"format": "url",
+			"required": true
+		},
+		"aparavi_connection.user": {
+			"type": "string",
+			"title": "Username",
+			"description": "Aparavi login username",
+			"required": true
+		},
+		"aparavi_connection.password": {
+			"type": "string",
+			"title": "Password",
+			"description": "Aparavi login password",
+			"secret": true,
+			"required": true,
+			"trim": false
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": ["aparavi.db_description"],
+	//
+	// Optional:
+	//		The node's Aparavi connection, which it always takes: the server URL
+	//		and login. The node fetches it when it starts, with
+	//		self.server.credentials('aparavi'), and sends the login only to the
+	//		connection's server.
+	//
+	"credentials": {
+		"type": "aparavi",
+		"label": "Aparavi",
+		"description": "An Aparavi server's REST API, with a username and password (HTTP Basic). The node sends the login only to the connection's server.",
+		"properties": ["aparavi_connection.url", "aparavi_connection.user", "aparavi_connection.password"]
+	}
+}

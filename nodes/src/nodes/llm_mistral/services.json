@@ -1,0 +1,398 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "Mistral AI",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.llm_mistral://",
+	"permission": "read",
+	//
+	// Required:
+	//		Class type of the node - what it does
+	//
+	"classType": ["llm"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	//		and is optional for most node
+	//
+	"path": "nodes.llm_mistral",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "llm",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["A component that connects to Mistral AI's advanced language models for natural language processing. ", "Supports a wide range of models from large (256K context) to small (32K context), including specialized ", "models for reasoning and technical tasks. Features high-quality chat completions with robust error handling ", "and automatic token management."],
+	//
+	// Optional:
+	//		The icon is the icon to display in the UI for this node
+	//
+	"icon": "mistral.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/llm_mistral",
+	//
+	// Optional:
+	//		Rendering hints to the UI which indicate which fields of
+	//		the configuration should be used to display information
+	//
+	"tile": ["Model: ${parameters.llm_mistral.model}"],
+	//
+	// Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The model is the selector (one branch per
+	//		model, the branch value is the model id); each branch pins its context
+	//		window and capabilities as constants, and the leaves every model shares
+	//		(the generation settings) sit at the root and are stored flat.
+	//		The "custom" branch takes a model id the catalog does not list.
+	//
+	"propertyDefinitions": {
+		"llm_mistral.apikey": {
+			"base": "llm.cloud.apikey",
+			"title": "API key",
+			"description": "The key the provider issued for this connection.",
+			"required": true
+		},
+		"llm_mistral.customModel": {
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Model id",
+			"description": "Model id exactly as the provider names it",
+			"required": false
+		},
+		"llm_mistral.custom.modelTotalTokens": {
+			"param": true,
+			"tool": false,
+			"type": "number",
+			"title": "Tokens",
+			"description": "Maximum context length in tokens",
+			"minimum": 0,
+			"default": 16384
+		},
+		"llm_mistral.custom.modelOutputTokens": {
+			"param": true,
+			"tool": false,
+			"type": "integer",
+			"title": "Output Tokens",
+			"description": "Most tokens the model may write in one reply (at least 1,024). Leave it empty to keep the node's default. Reasoning models count their thinking against this limit: set it well above the reply you expect, or they can spend it all thinking and return nothing. It cannot exceed Tokens; a larger value is lowered to it.",
+			"minimum": 1024,
+			"default": 209715
+		}
+	},
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		{
+			"name": "model",
+			"param": true,
+			"tool": false,
+			"type": "string",
+			"title": "Model",
+			"description": "Mistral AI model selection",
+			"default": "mistral-large-4-0",
+			"enum": {
+				"mistral-5-flash": {
+					"title": "Mistral 5 Flash",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 256000 }
+					]
+				},
+				"mistral-5-nano": {
+					"title": "Mistral 5 Nano",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 1000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 256000 }
+					]
+				},
+				"mistral-large-4-0": {
+					"title": "Mistral Large 4",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 2000000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 1000000 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"mistral-small-2603": {
+					"title": "Mistral Small 4",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 255000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"mistral-small-latest": {
+					"title": "Mistral Small Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"ministral-14b-2512": {
+					"title": "Ministral 3 (14B)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 255000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 }
+					]
+				},
+				"ministral-8b-2512": {
+					"title": "Ministral 3 (8B)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 }
+					]
+				},
+				"ministral-3b-2512": {
+					"title": "Ministral 3 (3B)",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 104858 }
+					]
+				},
+				"ministral-14b-latest": {
+					"title": "Ministral 14B Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209716 }
+					]
+				},
+				"ministral-8b-latest": {
+					"title": "Ministral 8B Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209716 }
+					]
+				},
+				"ministral-3b-latest": {
+					"title": "Ministral 3B Latest",
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 104857 }
+					]
+				},
+				"mistral-medium-3-5": {
+					"title": "Mistral Medium 3.5",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 },
+						{ "name": "reasoning", "type": "constant", "default": true }
+					]
+				},
+				"mistral-medium-latest": {
+					"title": "Mistral Medium Latest",
+					"deprecated": false,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 131072 }
+					]
+				},
+				"devstral-2512": {
+					"title": "Devstral 2",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 257000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 }
+					]
+				},
+				"devstral-latest": {
+					"title": "Devstral Latest",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 255000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 255000 }
+					]
+				},
+				"devstral-medium-latest": {
+					"title": "Devstral Medium Latest",
+					"deprecated": false,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 256000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 256000 }
+					]
+				},
+				"mistral-large-2512": {
+					"title": "Mistral Large 3",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 255000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 209715 }
+					]
+				},
+				"magistral-medium-2509": {
+					"title": "Magistral Medium 1.2",
+					"deprecated": false,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 129000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 50000 }
+					]
+				},
+				"magistral-medium-latest": {
+					"title": "Magistral Medium Latest",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 40000 }
+					]
+				},
+				"magistral-small-2509": {
+					"title": "Magistral Small 1.2",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 }
+					]
+				},
+				"magistral-small-latest": {
+					"title": "Magistral Small Latest",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 129000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 40000 }
+					]
+				},
+				"codestral-2508": {
+					"title": "Codestral",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 129000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 204800 }
+					]
+				},
+				"codestral-latest": {
+					"title": "Codestral Latest",
+					"deprecated": false,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 8191 }
+					]
+				},
+				"mistral-medium-2508": {
+					"title": "Mistral Medium 3.1",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 }
+					]
+				},
+				"devstral-medium-2507": {
+					"title": "Devstral Medium 1.0",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 128000 }
+					]
+				},
+				"devstral-small-2507": {
+					"title": "Devstral Small 1.1",
+					"deprecated": false,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 128000 }
+					]
+				},
+				"mistral-small-2506": {
+					"title": "Mistral Small 3.2",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 4096 }
+					]
+				},
+				"mistral-medium-2505": {
+					"title": "Mistral Medium 3",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 128000 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 8192 }
+					]
+				},
+				"mistral-large-2411": {
+					"title": "Mistral Large 2.1",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 128000 }
+					]
+				},
+				"mistral-large-2407": {
+					"title": "Mistral Large 2.0",
+					"deprecated": true,
+					"properties": [
+						{ "name": "modelTotalTokens", "type": "constant", "default": 131072 },
+						{ "name": "modelOutputTokens", "type": "constant", "default": 104858 }
+					]
+				},
+				"custom": {
+					"title": "Custom model",
+					"properties": ["llm_mistral.customModel", "llm_mistral.custom.modelTotalTokens", "llm_mistral.custom.modelOutputTokens"]
+				}
+			}
+		}
+	],
+	//
+	// Optional:
+	//		The field of this node's Mistral AI connection: its API key, the
+	//		node's own field defined above on the shared LLM API key definition.
+	//		The node reads it with self.server.credentials('mistral') when the
+	//		pipeline starts.
+	//
+	"credentials": {
+		"type": "mistral",
+		"label": "Mistral AI",
+		"description": "The Mistral AI API, with an API key.",
+		"properties": ["llm_mistral.apikey"],
+		"scopes": [{ "field": "model" }]
+	},
+	"test": {
+		"profiles": ["ministral-3b-2512"],
+		// A dummy key: the mocked SDK sends nothing
+		"connection": { "secretFields": { "apikey": "mistral-mock-placeholder-for-tests" }, "scopes": { "model": "*" } }, // gitleaks:allow
+		"outputs": ["answers"],
+		"cases": [
+			{
+				"name": "LLM returns mock response",
+				"text": "What is 2+2?",
+				"expect": {
+					"answers": { "contains": "Mock LLM response" }
+				}
+			}
+		]
+	}
+}

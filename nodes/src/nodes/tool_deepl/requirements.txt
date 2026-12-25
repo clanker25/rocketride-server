@@ -1,0 +1,4 @@
+# tool_deepl talks to the DeepL REST API over plain HTTP: the shared
+# post_with_retry helper (ai.common.utils) sends each call on the node's httpx
+# client. No SDK.
+httpx

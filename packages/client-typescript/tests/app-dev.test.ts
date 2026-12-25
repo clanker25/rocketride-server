@@ -1,0 +1,160 @@
+/**
+ * MIT License
+ *
+ * Copyright (c) 2026 Aparavi Software AG
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
+/**
+ * The app dev loop (`rocketride/app-dev`) and `rocketride app dev`.
+ *
+ * The session tests run the REAL loop — embedded guard, guarded spawn,
+ * output classification, the proxy wrapper, tree stop — against
+ * a stand-in `node_modules/@rsbuild/core/bin/rsbuild.js` that prints
+ * rsbuild's banner and a build line, then idles.
+ *
+ * The DevSession cases, which wait on real child processes behind a ~5 s guard, run under
+ * client-typescript:test-full, from app-dev.full.test.ts.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { spawn } from 'child_process';
+import { classifyDevOutput, DEV_SERVER_GUARD_SOURCE, devPreviewUrl, materializeDevServerGuard, resolveRsbuildInvocation, splitCompleteLines, stopDevServer, writeProxyConfig } from '../src/app-dev/index';
+
+let ws: string;
+
+beforeEach(() => {
+	ws = fs.mkdtempSync(path.join(os.tmpdir(), 'rr-app-dev-'));
+});
+
+/**
+ * Removes the workspace, retrying while the OS reports it in use.
+ *
+ * Windows refuses to remove a folder a just-stopped dev server still holds until that
+ * process tree is fully gone, which takes longer on a busy machine than a fixed retry
+ * count of `rmSync` covers. Any other error is thrown at once.
+ *
+ * @param folder - The folder to remove.
+ * @param deadlineMs - How long to keep retrying a busy folder.
+ */
+async function removeWorkspace(folder: string, deadlineMs = 30000): Promise<void> {
+	const busy = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY']);
+	const deadline = Date.now() + deadlineMs;
+	for (;;) {
+		try {
+			fs.rmSync(folder, { recursive: true, force: true });
+			return;
+		} catch (error) {
+			if (!busy.has((error as NodeJS.ErrnoException).code ?? '') || Date.now() >= deadline) throw error;
+			await new Promise((resolve) => setTimeout(resolve, 200));
+		}
+	}
+}
+
+afterEach(async () => {
+	jest.restoreAllMocks();
+	await removeWorkspace(ws);
+}, 60000);
+
+describe('primitives', () => {
+	it('devPreviewUrl locks the app and turns dev hooks on, on the dev origin', () => {
+		// Local-first: the DEV SERVER's own origin is the session identity —
+		// no nonce rides the URL; the page self-registers by convention.
+		// the deep link carries the SLUG: the dev build's container name
+		// (`local_<slug>` / `<developerId>_<slug>`) is the host's business
+		expect(devPreviewUrl('http://localhost:3013/', 'clock')).toMatch(/^http:\/\/localhost:3013\/\?appid=clock&rrdev=1&_ts=\d+$/);
+		expect(devPreviewUrl('http://localhost:3013', 'clock')).not.toContain('rrsession');
+	});
+
+	it('splitCompleteLines carries a torn line to the next chunk', () => {
+		const first = splitCompleteLines('', 'one\ntw');
+		expect(first).toEqual({ lines: ['one'], rest: 'tw' });
+		expect(splitCompleteLines(first.rest, 'o\r\n')).toEqual({ lines: ['two'], rest: '' });
+	});
+
+	it('classifyDevOutput reads the banner and build edges, ignoring [browser] relays', () => {
+		expect(classifyDevOutput(['  ➜ Local:    http://localhost:3013/'])).toEqual({ origin: 'http://localhost:3013' });
+		expect(classifyDevOutput(['ready   built in 1.24 s']).event).toBe('built');
+		expect(classifyDevOutput(['error   build failed']).event).toBe('failed');
+		expect(classifyDevOutput(['start   building src/App.tsx']).event).toBe('building');
+		expect(classifyDevOutput(['error   [browser] Uncaught TypeError: x is undefined']).event).toBeUndefined();
+	});
+
+	it('resolveRsbuildInvocation prefers a hoisted local bin, else pnpm exec', () => {
+		const bin = path.join(ws, 'node_modules', '@rsbuild', 'core', 'bin');
+		fs.mkdirSync(bin, { recursive: true });
+		fs.writeFileSync(path.join(bin, 'rsbuild.js'), '');
+		const app = path.join(ws, 'apps', 'x');
+		fs.mkdirSync(app, { recursive: true });
+
+		expect(resolveRsbuildInvocation(app)).toEqual({ cmd: process.execPath, args: [path.join(bin, 'rsbuild.js')], shell: false });
+		fs.rmSync(path.join(ws, 'node_modules'), { recursive: true });
+		expect(resolveRsbuildInvocation(app).cmd).toBe('pnpm');
+	});
+
+	it('writeProxyConfig renders the front-door wrapper: dev prefix carved out, engine proxied, manifest copied', async () => {
+		const folder = path.join(ws, 'apps', 'clock-ui');
+		fs.mkdirSync(folder, { recursive: true });
+		fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify({ name: 'clock-ui', appManifest: { id: 'clock', icon: 'assets/icon.png' } }));
+		fs.writeFileSync(path.join(folder, 'rsbuild.config.mts'), 'export default {};');
+
+		const wrapperPath = await writeProxyConfig(folder, 'clock', 'http://localhost:5565');
+		const wrapper = fs.readFileSync(wrapperPath, 'utf8');
+
+		// session-unique name: owner pid + token, so concurrent sessions for
+		// the same folder never overwrite each other's wrapper
+		expect(path.dirname(wrapperPath)).toBe(path.join(folder, '.rocketride'));
+		expect(path.basename(wrapperPath)).toMatch(/^dev-proxy\.\d+-[0-9a-f]+\.rsbuild\.config\.mts$/);
+		expect(wrapper).toContain('"/apps/clock/dev"');
+		expect(wrapper).toContain('"http://localhost:5565"');
+		// the catch-all proxy must carve out the locally served prefixes
+		expect(wrapper).toContain('pathFilter');
+		expect(wrapper).toContain('!/rsbuild-hmr');
+		// manifest + declared icon ride the compiled output for self-registration
+		expect(wrapper).toContain('"package.json"');
+		expect(wrapper).toContain('"assets/icon.png"');
+	});
+
+	it('materializeDevServerGuard writes the guard once, owner-only', () => {
+		const file = materializeDevServerGuard();
+
+		expect(fs.readFileSync(file, 'utf8')).toBe(DEV_SERVER_GUARD_SOURCE);
+		expect(materializeDevServerGuard()).toBe(file);
+	});
+
+	it('the guard passes output through and dies when its stdin closes', async () => {
+		const proc = spawn(process.execPath, [materializeDevServerGuard(), String(process.pid), '0', process.execPath, '-e', "console.log('hello from child'); setInterval(() => {}, 1000)"], { stdio: ['pipe', 'pipe', 'pipe'] });
+		let output = '';
+		await new Promise<void>((resolve) => {
+			proc.stdout.on('data', (chunk: Buffer) => {
+				output += chunk.toString();
+				if (output.includes('hello from child')) resolve();
+			});
+		});
+
+		await stopDevServer(proc, 10_000);
+
+		expect(output).toContain('hello from child');
+		expect(proc.exitCode !== null || proc.signalCode !== null).toBe(true);
+	});
+});

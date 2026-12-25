@@ -1,0 +1,266 @@
+{
+	//
+	// Required:
+	//		The displayable name of this node
+	//
+	"title": "FalkorDB",
+	"version": "1.0.0",
+	//
+	// Required:
+	//		The protocol is the endpoint protocol
+	//
+	"protocol": "rocketride.graph_falkordb://",
+	"permission": "destructive",
+	//
+	// Required:
+	//		Class type of the node - what it does. It is both a graph database
+	//		(wired into a pipeline through the questions lane) and a tool (bound
+	//		to an agent), so it appears under both categories
+	//
+	"classType": ["graph", "tool"],
+	//
+	// Required:
+	//		Capabilities are flags that change the behavior of the underlying
+	//		engine
+	//
+	"capabilities": ["invoke"],
+	//
+	// Optional:
+	//		Register is either filter, endpoint or ignored if not specified. If the
+	//		type is specified, a factory is registered of that given type
+	//
+	"register": "filter",
+	//
+	// Optional:
+	//		The node is the actual physical node to instantiate - if
+	//		not specified, the protocol will be used
+	//
+	"node": "python",
+	//
+	// Optional:
+	//		The path is the executable/script code - it is node dependent
+	// 		and is optional for most node
+	//
+	"path": "nodes.graph_falkordb",
+	//
+	// Required:
+	//		The prefix map when added/removed when converting URLs <=> paths
+	//
+	"prefix": "falkordb",
+	//
+	// Optional:
+	//		Description of this driver
+	//
+	"description": ["A processing component that connects to a FalkorDB graph database. ", "Accepts natural-language questions, translates them to Cypher queries ", "via an LLM, and returns results to the pipeline. Also exposes the graph ", "to an agent as a tool. Queries are read-only by default, enforced by the server."],
+	//
+	// Optional:
+	//	  The icon is the icon to display in the UI for this node
+	//
+	"icon": "falkordb.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/graph_falkordb",
+	// Surfaces the active graph on the canvas tile (see #2155): an unopened
+	// node silently resolves to the default "graph": "agent", and nothing on
+	// the canvas showed which graph -- or that it was a fallback -- until a
+	// query failed at runtime. The graph is a root setting, so it is stored
+	// flat.
+	"tile": ["Graph: ${parameters.graph}"],
+	//
+	// Optional:
+	//		Defines the invoke connections that may/must be connected
+	// 		which are utilized by this driver
+	//
+	"invoke": {
+		"llm": {
+			"description": "LLM to use to craft Cypher queries from question",
+			"min": 1
+		}
+	},
+	//
+	//	Optional:
+	//		As a pipe component, define what this pipe component takes
+	//		and what it produces
+	//
+	"lanes": {
+		"questions": ["table", "text", "answers"]
+	},
+	//
+	// Optional:
+	//		Local property definitions. The address and the login are the
+	//		node's FalkorDB connection's: the graph_falkordb_connection.*
+	//		fields, which only the credentials block below uses (its
+	//		credential mode selector, each mode's own fields, and the password
+	//		every mode shares). The graph and the query settings are the
+	//		node's own, at the root.
+	//
+	"propertyDefinitions": {
+		"graph_falkordb_connection.credentialMode": {
+			"name": "credentialMode",
+			"type": "string",
+			"title": "Connect with",
+			"default": "server",
+			"enum": {
+				"server": {
+					"title": "Host and port",
+					"properties": ["graph_falkordb_connection.host", "graph_falkordb_connection.port", "graph_falkordb_connection.username", "graph_falkordb_connection.tls"]
+				},
+				"url": {
+					"title": "URL",
+					"properties": ["graph_falkordb_connection.url"]
+				}
+			}
+		},
+		"graph_falkordb_connection.host": {
+			"type": "string",
+			"title": "Host",
+			"required": true,
+			"description": "The FalkorDB server's host name or address, such as db.example.com or r-xxxx.instance-yyyy.cloud. The node sends the login only to this server."
+		},
+		"graph_falkordb_connection.port": {
+			"type": "integer",
+			"title": "Port",
+			"required": true,
+			"minimum": 1,
+			"maximum": 65534,
+			"description": "The port the FalkorDB server answers the Redis protocol on: 6379 unless the server says otherwise (FalkorDB Cloud assigns one per instance).",
+			"advanced": true
+		},
+		"graph_falkordb_connection.username": {
+			"type": "string",
+			"title": "Username (optional)",
+			"description": "The user the node logs in as with a host and port, such as default for FalkorDB Cloud. Leave it empty for a server with no users. A URL carries its own."
+		},
+		"graph_falkordb_connection.password": {
+			"type": "string",
+			"title": "Password (optional)",
+			"secret": true,
+			"trim": false,
+			"description": "The password the node logs in with. Leave it empty for a server with no password. With a URL, it replaces any password the URL carries."
+		},
+		"graph_falkordb_connection.tls": {
+			"type": "boolean",
+			"title": "TLS",
+			"default": false,
+			"description": "Connect to the host and port with TLS, as FalkorDB Cloud's TLS endpoints require. A URL says so itself (rediss:// or falkors://).",
+			"advanced": true
+		},
+		"graph_falkordb_connection.url": {
+			"type": "string",
+			"title": "FalkorDB URL",
+			"secret": false,
+			"required": true,
+			"format": "url",
+			"description": "A connection string in place of a host and port: redis://, rediss://, falkor:// or falkors:// (rediss:// and falkors:// use TLS), as the FalkorDB Cloud console shows it, such as falkor://default:password@r-xxxx.instance-yyyy.cloud:53939. It may carry the login, so it is kept secret. The node sends the login only to this server."
+		},
+		"graph_falkordb.graph": {
+			"type": "string",
+			"title": "Default Graph",
+			"default": "agent",
+			"minLength": 1,
+			"description": "A FalkorDB server hosts many graphs. This is the one queried when the caller does not name another."
+		},
+		"graph_falkordb.db_description": {
+			"type": "string",
+			"format": "textarea",
+			"title": "Graph Description",
+			"default": "",
+			"param": true,
+			"description": "What is this graph used for? Describe its content and domain, this helps the LLM generate more accurate Cypher queries."
+		},
+		"graph_falkordb.allow_writes": {
+			"type": "boolean",
+			"title": "Allow Writes",
+			"default": false,
+			"param": true,
+			"tool": false,
+			"description": "Permit CREATE/MERGE/SET/DELETE in the query tool. When off, queries run via GRAPH.RO_QUERY and the server itself rejects write clauses."
+		},
+		"graph_falkordb.allow_execute": {
+			"type": "boolean",
+			"title": "Allow Execute",
+			"default": false,
+			"param": true,
+			"tool": false,
+			"description": "Enable the execute tool, which runs raw Cypher with no LLM translation and no read-only gate. Leave OFF unless a trusted application explicitly needs to issue Cypher directly."
+		},
+		"graph_falkordb.max_attempts": {
+			"advanced": true,
+			"type": "integer",
+			"title": "Max Validation Attempts",
+			"default": 5,
+			"minimum": 1,
+			"maximum": 10,
+			"param": true,
+			"tool": false,
+			"description": "Maximum number of times to re-ask the LLM if EXPLAIN rejects the generated Cypher query."
+		},
+		"graph_falkordb.max_rows": {
+			"advanced": false,
+			"type": "integer",
+			"title": "Max Rows",
+			"default": 250,
+			"minimum": 1,
+			"maximum": 26000,
+			"param": false,
+			"tool": true,
+			"description": "Upper cap on rows returned per query. Results beyond it are cut and flagged as truncated."
+		},
+		"graph_falkordb.max_execute_rows": {
+			"advanced": true,
+			"type": "integer",
+			"title": "Max Execute Rows",
+			"default": 25000,
+			"minimum": 1,
+			"maximum": 25000,
+			"param": true,
+			"tool": false,
+			"description": "Upper cap on rows returned by the execute tool. A read over the cap fails. A write over the cap is already saved, so it returns the first rows flagged as truncated."
+		},
+		"graph_falkordb.query_timeout_ms": {
+			"advanced": true,
+			"type": "integer",
+			"title": "Query Timeout (ms)",
+			"default": 30000,
+			"minimum": 100,
+			"maximum": 600000,
+			"param": false,
+			"tool": false,
+			"description": "Server-side timeout for a single query."
+		}
+	},
+	//
+	// No "test" block: like every other database node (graph_neo4j, db_postgres,
+	// graph_arango), answering on the questions lane needs a live server and a
+	// connected LLM, which the dynamic node runner has neither of. The node is
+	// covered by nodes/test/test_graph_falkordb.py instead.
+	//
+	// Required:
+	//		Defines the properties shown in the pipeline builder side panel, in order
+	//
+	"properties": [
+		"type",
+		"graph_falkordb.graph",
+		"graph_falkordb.db_description",
+		"graph_falkordb.allow_writes",
+		"graph_falkordb.allow_execute",
+		"graph_falkordb.max_attempts",
+		"graph_falkordb.max_rows",
+		"graph_falkordb.max_execute_rows",
+		"graph_falkordb.query_timeout_ms"
+	],
+	//
+	// Optional:
+	//		The node's FalkorDB connection, which it always takes. Its
+	//		credential mode says how it connects: "server", its host, port,
+	//		username and TLS, or "url", its URL; the password goes with
+	//		either (empty for a server with no auth). The node fetches it
+	//		when it starts, with self.server.credentials('falkordb'), reads
+	//		the mode to choose, and connects with the connection's values
+	//		only; the graph stays the node's.
+	//
+	"credentials": {
+		"type": "falkordb",
+		"label": "FalkorDB",
+		"description": "A FalkorDB server over the Redis protocol: its host and port, with a username, password and TLS where it takes them, or a redis://, rediss://, falkor:// or falkors:// URL that may carry the login. The node sends the login only to that server.",
+		"properties": ["graph_falkordb_connection.credentialMode", "graph_falkordb_connection.password"]
+	}
+}

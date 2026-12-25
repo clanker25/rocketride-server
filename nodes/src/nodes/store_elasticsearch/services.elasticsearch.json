@@ -1,0 +1,190 @@
+{
+	"title": "Elasticsearch",
+	"version": "1.0.0",
+	"protocol": "rocketride.elasticsearch://",
+	"permission": "destructive",
+	"classType": ["store"],
+	"capabilities": [],
+	"register": "filter",
+	"node": "python",
+	"path": "nodes.store_elasticsearch",
+	"prefix": "Elasticsearch Vector Store",
+	"description": ["A vector database component for Elasticsearch, enabling efficient storage and ", "retrieval of vector embeddings. It supports similarity search, filtering, ", "and management of vector data with high performance. Supports Elastic Cloud ", "Serverless, Elastic Cloud Hosted, and self-managed Elasticsearch deployments."],
+	"icon": "elasticsearch.svg",
+	"documentation": "https://docs.rocketride.ai/nodes/store_elasticsearch/elasticsearch",
+	//
+	// The index, not the host: the cluster is the connection's
+	//
+	"tile": ["Index: ${parameters.elasticsearch.index}"],
+	"lanes": {
+		"text": [],
+		"documents": [],
+		"questions": ["text", "documents", "answers", "questions"]
+	},
+	//
+	// Test configuration for automated node testing
+	//
+	"test": {
+		//
+		// The connection the test adds to the keyring and chooses for the
+		// node: the fields of the node's connection form, as
+		// rrext_credentials create takes them
+		//
+		"connection": {
+			// No key: the local test Elasticsearch takes none, and the node sends none
+			"fields": { "url": "http://localhost:9200" }
+		},
+		"cases": [
+			{
+				"name": "Add document to store",
+				"documents": [
+					{
+						"page_content": "The capital of France is Paris.",
+						"metadata": {
+							"objectId": "test-doc-1",
+							"nodeId": "test-node",
+							"parent": "/test",
+							"chunkId": 0,
+							"isDeleted": false
+						},
+						"embedding": [0.1, 0.2, 0.3, 0.4, 0.5],
+						"embedding_model": "test-model"
+					}
+				],
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"contains": "capital of France"
+					}
+				}
+			},
+			{
+				"name": "Search with question",
+				"questions": {
+					"type": "semantic",
+					"questions": [
+						{
+							"text": "What is the capital of France?",
+							"embedding": [0.1, 0.2, 0.3, 0.4, 0.5],
+							"embedding_model": "test-model"
+						}
+					]
+				},
+				"expect": {
+					"documents": {
+						"notEmpty": true,
+						"contains": "Paris",
+						"property": [
+							{ "path": "[0].score", "greaterThan": 0.5 },
+							{ "path": "[0].metadata.objectId", "equals": "test-doc-1" }
+						]
+					}
+				}
+			}
+		]
+	},
+	//
+	// Optional:
+	//     Local property definitions. The cluster's URL, CA and key are the
+	//     node's Elasticsearch connection's (see "credentials" below), whatever
+	//     the deployment (self-managed, Elastic Cloud Hosted or Serverless);
+	//     the node holds the score, index, store mode and the text-search
+	//     options, stored flat.
+	//
+	"propertyDefinitions": {
+		"elasticsearch.url": {
+			"type": "string",
+			"title": "URL",
+			"description": "Where the service runs, such as https://example.com.",
+			"format": "url",
+			"required": true
+		},
+		"elasticsearch.caCertificate": {
+			"type": "string",
+			"title": "CA certificate (optional)",
+			"description": "The PEM certificate of the CA that issued your Elasticsearch deployment's own certificate, for a deployment behind a private CA or with a self-signed certificate. It is trusted beside the usual trusted roots and the server's outbound CA, never instead of them. At most 64 KB.",
+			"format": "textarea",
+			"role": "ca"
+		},
+		"elasticsearch.apikey": {
+			"type": "string",
+			"title": "API key",
+			"description": "The API key's Encoded value, as Kibana shows it when the key is created (the base64 of id:api_key). The connection reaches every index the key can: give the key a role descriptor that names only the node's index. Leave it empty for a cluster that takes no key (a self-managed cluster with security off): the node then sends none.",
+			"secret": true
+		},
+		"elasticsearch.index": {
+			"type": "string",
+			"title": "Index Name / Collection Name",
+			"description": "Enter the name of the Elasticsearch index (must be lowercase)",
+			"default": "rocketride"
+		},
+		"elasticsearch.mode": {
+			"type": "string",
+			"title": "Store Mode",
+			"description": "Vector store (semantic search over embeddings) or index (BM25 text search). Pick it before the first ingest: the index mapping differs between the two.",
+			"default": "vstore",
+			"enum": [
+				["vstore", "Vector store"],
+				["index", "Index"]
+			]
+		},
+		"elasticsearch.search": {
+			"advanced": true,
+			"title": "Customize Indexing Search Behavior",
+			"type": "boolean",
+			"default": false,
+			"description": "Customize the search behavior of the index with the options below. This option does not affect the ingestion and creation of the index. You can switch between behaviors when searching between pipeline runs."
+		},
+		"elasticsearch.matchOperator": {
+			"advanced": true,
+			"type": "string",
+			"title": "Match Operator",
+			"description": ["Controls how multiple query terms are matched: ", "'or' (default) matches documents containing ANY of the query terms, ", "'and' matches documents containing ALL of the query terms, ", "'exact' requires the exact phrase to appear in order (phrase matching)."],
+			"default": "or",
+			"enum": [
+				["or", "Any term (or)"],
+				["and", "All terms (and)"],
+				["exact", "Exact phrase"]
+			]
+		},
+		"elasticsearch.slop": {
+			"advanced": true,
+			"title": "Slop",
+			"type": "integer",
+			"default": 0,
+			"minimum": 1,
+			"description": "The number of words to allow between terms when exact phrase search is enabled."
+		},
+		"elasticsearch.highlight": {
+			"advanced": true,
+			"title": "Return contextual snippets",
+			"type": "boolean",
+			"default": false,
+			"description": "Use the unified highlighter to return snippets around matches."
+		},
+		"elasticsearch.fragment_size": {
+			"advanced": true,
+			"title": "Snippet size (characters)",
+			"type": "integer",
+			"default": 250,
+			"minimum": 1,
+			"description": "Maximum characters in the returned highlight snippet (context window) per hit."
+		}
+	},
+	//
+	// Required:
+	//     Defines the properties shown in the node's config panel, in order
+	//
+	"properties": ["vector.score", "elasticsearch.index", "elasticsearch.mode", "elasticsearch.search", "elasticsearch.matchOperator", "elasticsearch.slop", "elasticsearch.highlight", "elasticsearch.fragment_size"],
+	//
+	// Optional:
+	//     The fields of this node's own elasticsearch connection, defined above;
+	//     beginGlobal reads them with self.server.credentials('elasticsearch')
+	//
+	"credentials": {
+		"type": "elasticsearch",
+		"label": "Elasticsearch",
+		"description": "An Elasticsearch cluster, self-managed or on Elastic Cloud (Hosted or Serverless): its URL with its scheme and port (a self-managed cluster usually answers on http://<host>:9200; a Hosted deployment on 9243 or 443; Serverless on 443; a URL with no port goes to 443 for https:// and 80 for http://), the CA behind its certificate if it is private, and its API key if it takes one. The connection reaches every index its API key can, so give the key only the indices the node should reach. A bulk request can write, delete and read back by id in any index the key can write, hidden and system indices included, and a search's body can read documents of other indices the key can read (a terms lookup, for one).",
+		"properties": ["elasticsearch.url", "elasticsearch.caCertificate", "elasticsearch.apikey"]
+	}
+}

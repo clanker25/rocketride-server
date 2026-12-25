@@ -1,0 +1,192 @@
+# store_elasticsearch
+
+A RocketRide store node that indexes text or embedded document chunks in Elasticsearch or OpenSearch and retrieves them through pipeline lanes.
+
+## About Elasticsearch and OpenSearch
+
+Elasticsearch and OpenSearch are search backends that index text and can search embedding vectors. This directory provides a RocketRide service for each backend, choosing one from configuration at runtime. Both services can use either text-index or vector-store mode, but their deployment and index-management behavior is not interchangeable.
+
+## What it does
+
+This directory provides two services: Elasticsearch and OpenSearch. Both ingest raw text for BM25-style index search or embedded documents for vector retrieval, then emit matching text, documents, or answers for incoming questions. Elasticsearch also supports a `questions` → `questions` lane for retrieved-context enrichment; OpenSearch does not declare that lane.
+
+Pick this node when Elasticsearch or OpenSearch is already the searchable index for your pipeline, especially when the same lane layout must support either keyword or embedding retrieval. Choose a dedicated vector-store sibling when its database is where your vectors belong and you do not need the dual-mode search behavior.
+
+In **index mode**, use the `text` lane for raw text and queries run BM25-style matching. In **vector-store mode**, use the `documents` lane after an embedding node. Changing mode changes how the inputs are handled; it is not merely a different ranking option on one index.
+
+## Lanes
+
+| Lane in | Lane out | Description |
+| --- | --- | --- |
+| `text` | — | Ingest raw text for index mode. |
+| `documents` | — | Ingest embedded documents for vector-store mode. |
+| `questions` | `text` | Emit matching text. |
+| `questions` | `documents` | Emit matching documents. |
+| `questions` | `answers` | Emit matching content as answers. |
+| `questions` | `questions` | Enrich the question with matching documents for the Elasticsearch service. |
+
+## Profiles
+
+The directory registers two backends. The Elasticsearch service has no
+profiles: every deployment (self-managed, Elastic Cloud Hosted or Serverless)
+is reached alike, on the node's Elasticsearch connection. The OpenSearch
+service's profiles are the two values of its **Store Mode** selector, and it
+defaults to **Index - BM25 text search** (`index`). How either service signs
+in is its connection's (see [Authentication](#authentication)).
+
+| Profile | Backend | Search |
+| --- | --- | --- |
+| Index - BM25 text search **(default)** | OpenSearch | BM25 text search |
+| Vector store - semantic search | OpenSearch | k-NN semantic search over embeddings |
+
+## Configuration
+
+Choose the service and its connection before choosing the index or collection and search mode. Elasticsearch and OpenSearch have separate connection types and separate index implementations, even though both expose the same core input lanes. Set the mode and index deliberately before first ingest; otherwise data can be written to an index with mappings intended for the other mode.
+
+### Elasticsearch
+
+The node holds no host, port or key: it reaches its cluster on its **Elasticsearch connection** (see [Authentication](#authentication)), whose URL names the cluster, its scheme and its port, whatever the deployment: a self-managed cluster (`http://localhost:9200`, say), or an Elastic Cloud Hosted or Serverless deployment. The code treats every deployment alike.
+
+The index name defaults to `rocketride` and must be 1–255 lowercase letters, digits, `.`, `_`, or `-`. Slashes and spaces are invalid. Saving also warns unless it starts with a letter or a digit: Elasticsearch refuses a name starting with `_` or `-` and the names `.` and `..`, and deprecates a name starting with `.` (except for hidden indices and internal indices managed by plugins), so such a name is discouraged; the node still sends it as given. Saving the node never contacts the server: a save checks the settings' shape and warns about a bad index name (and, for OpenSearch, a bad collection name).
+
+When the node starts, it makes one `info()` call to the server, a single attempt with no retries that gives up after 10 seconds (the Elasticsearch store's own calls wait up to 60). The start stops only when that call cannot succeed for any later call either. Elasticsearch reports "Elasticsearch: could not reach Elasticsearch (unreachable): check the node's Elasticsearch connection" (`timed out` or `TLS refused` in place of `unreachable`), and a cluster that refuses the key, or wants one the connection does not hold, as "Elasticsearch: Elasticsearch refused the key: check the node's Elasticsearch connection". OpenSearch, in either of its connection's modes, reports "OpenSearch: could not reach OpenSearch (unreachable): check the node's OpenSearch connection" and "OpenSearch: OpenSearch refused the sign-in: check the node's OpenSearch connection". Any other answer means the server is there and the node starts: a key limited to its index gets a 403 on `info()` because it lacks the cluster `monitor` privilege, and it still starts and works.
+
+### Elasticsearch Store Mode and retrieval
+
+Elasticsearch starts in vector-store mode. Turn **Store Mode** off to ingest and search raw text instead. In index mode, documents arriving on the `documents` lane are ignored; use `text`. In vector-store mode, documents must contain embeddings, and semantic questions need an embedding as well. If a pipeline appears to accept input but returns no results, first verify that its lane matches the selected mode.
+
+The Elasticsearch vector store uses a dense-vector mapping, and its similarity defaults to cosine. Use another supported similarity only when the stored embedding model calls for it; an existing vector index should not be treated as metric-agnostic. The standard retrieval-score setting is the cutoff for semantic results: raise it when unrelated chunks contaminate context and lower it when recall is too sparse.
+
+### Retrieval Score
+
+The retrieval-score control is meaningful only for vector-store retrieval. Start with the default when bringing up a new embedding corpus, then raise it if the documents injected into an answer are merely adjacent in topic rather than useful context. Lower it when a precise question has no supporting chunks, but check the embedding model and index dimension first—threshold changes cannot make incompatible vectors comparable.
+
+Tune the score after testing queries that represent the vocabulary and specificity of the actual pipeline. Text-index matches use the BM25-style path instead, so changing this field will not repair unexpectedly broad or narrow keyword results. Use the match operator and phrase controls for that job.
+
+### Elasticsearch text search behavior
+
+Enable **Customize Indexing Search Behavior** only when the default broad matching needs refinement. `or` is the default and is useful for recall; `and` requires all terms when queries are returning too much; `exact` performs phrase matching. **Slop** applies only to `exact` and defaults to `0`; increase it when the same phrase is expected with intervening words.
+
+Enable contextual snippets when downstream consumers need just the matching passage instead of the full stored text. The default snippet size is 250 characters; increase it for more surrounding context and reduce it to keep answer payloads focused. These choices alter searching only, so they can be adjusted between runs without re-ingesting the text index.
+
+The node scans every matching text hit in batches of 500 with a one-minute scroll context. That favors a pipeline which intentionally processes the complete matching set rather than a small top-k result page. Constrain the query or select a more specific index when a broad keyword search would make that full result set too large for downstream processing.
+
+### OpenSearch
+
+OpenSearch uses the configured collection on the server of the node's **OpenSearch connection** (see [Authentication](#authentication)); the node holds no host. The connection's **Authentication** says how it signs in: `basic` (the default) with the connection's username and password, `none` with no credentials. The service starts in index mode, unlike Elasticsearch's vector-store default. The collection defaults to `rocketride` and allows lowercase letters, numbers, and underscores. Choose a new collection before switching a production workload between modes, rather than relying on a common name to be safe for both mappings.
+
+With `none`, a connection URL without a scheme gets `http://`. With `basic`, the connection's URL is reached over `https://`: a URL with no scheme, or `http://`, is upgraded. A connection URL that carries a login (`https://user:password@host`) is refused when the node starts, naming the setting: the client would sign in with it, and a login belongs in an OpenSearch connection's username and password. Over `https://` the client always verifies the server's certificate and its name, whichever authentication is chosen, against the roots the engine trusts; nothing in the node turns verification off. A cluster with a private or self-signed certificate needs its CA on the connection, or trusted by the server (the server's outbound CA setting), not by the node.
+
+### OpenSearch Store Mode, embedding dimension, and score
+
+Turn **Store Mode** on to create and use an OpenSearch vector index. **Embedding Dimension** is required in that mode and defaults to `768`; it must match every vector you send. A missing, non-numeric, or wrong-sized question embedding is skipped rather than searched, and a document without an embedding is skipped rather than indexed. If a vector query produces nothing without an error, compare the model dimension to this setting first.
+
+**Retrieval Score** defaults to `0.5` and filters lower-scoring OpenSearch vector hits. Raise it for a more precise context window, or lower it when useful matches are missing. The same optional index-search controls—match operator, slop, and contextual snippets—apply only when index mode is active; do not expect them to tune k-NN ranking.
+
+OpenSearch verifies the existing vector mapping before using it. If the index is not a `knn_vector` index or its dimension differs, the implementation deletes and recreates the index. Treat an embedding-dimension change as destructive for that index: use a new collection name when preserving existing data matters.
+
+### OpenSearch text search behavior
+
+With **Store Mode** off, raw `text` input creates a text mapping when the collection does not already exist, and questions use the shared BM25-style search path. Configure match operator, phrase slop, and snippets for the query shape rather than the ingest shape: none of these fields changes how the text is indexed. This makes them safe controls to experiment with between pipeline runs.
+
+The OpenSearch text path emits every matching hit it scans, as answers, text, and documents when the corresponding listeners exist. If a large result set is surprising, narrow the query or use a more restrictive match operator; the node is not limiting text hits to the ten k-NN neighbors used by the vector path.
+
+## Authentication
+
+Every Elasticsearch node takes an Elasticsearch connection, and every OpenSearch node an OpenSearch connection.
+
+### OpenSearch connection
+
+The node holds no host or login of its own: it uses the server an **OpenSearch** connection holds (Settings → Agent Connections → Add connection → OpenSearch, then name it in the node's settings, for yourself, your team or the workspace). The connection names the server's URL, its **Authentication** and, for a cluster behind a private or self-signed CA, that CA's PEM certificate, trusted beside the usual roots (and the server's outbound CA), never instead of them. Its authentication is one of two modes: `basic`, the default, holds a username and a password, and the node signs in with them only to the connection's server, over HTTPS (a URL with no scheme, or `http://`, is reached with `https://`); `none` holds neither, and the node passes no username or password to the client. The node fetches the connection when the pipeline starts and keeps its client, for that caller only, until the pipeline ends. A pipeline whose node has no connection chosen, or whose connection has an empty URL or, on `basic`, an empty username or password, fails to start with a sentence naming what to do.
+
+A pipeline saved before the server moved to the connection still holds `host` and `auth` in the node's config; it is refused as holding unknown settings. Remove them, and put the server's URL and authentication on the node's OpenSearch connection. The node's tile shows the collection.
+
+### Elasticsearch connection
+
+The node's configuration names no host, port or key. It declares that it needs an **Elasticsearch connection**: a keyring entry that holds
+
+| Field    | What it is                                                                                                                                                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`    | The cluster's Elasticsearch endpoint, with its scheme and port: `http://<host>:9200` for a self-managed cluster on its usual port, `https://<deployment>.es.<region>.<provider>.cloud.es.io:9243` for a Hosted deployment, `https://<project>.es.<region>.<provider>.elastic.cloud` for Serverless (443). A URL with no port goes to 443 for `https://` and 80 for `http://`; one with no `http://` or `https://` (`localhost:9200`) is refused when the node starts |
+| `caCertificate` | Optional: the PEM certificate of the CA behind the cluster's own certificate (a private CA, or a self-signed server). It is trusted beside the usual roots and the server's outbound CA, never instead of them |
+| `apikey` | Optional, secret: the **Encoded** value Kibana shows when the key is created, sent as `Authorization: ApiKey <value>`. Leave it empty for a cluster that takes no key (a self-managed cluster with security off): the node then sends no `Authorization` header |
+
+Connections are added under **Settings › Agent Connections**. A connection belongs to one level: a person, a team or the workspace. The node names its connection in its config (`"connection": "<name>"`), and a run finds that name as the person's own connection, else their home team's, else the workspace's, so on a pipeline many people call, each caller's documents go to the cluster their own connection names. A run whose name finds no connection of this type does not start: the refusal names the node. A connection with an empty URL, or a login written into its URL, is refused when the node starts, naming the field; an empty key is never sent.
+
+The API key is the connection's, kept encrypted in the server's keyring. The node fetches its connection when the pipeline starts and builds elasticsearch-py's own client from it, which sends every request straight to the connection's URL with the key, when it holds one, in `Authorization`. Elasticsearch checks each request against the key's privileges, and the node limits nothing beyond them: it reaches every index the key can, so give the key a role descriptor that names only the node's index. The connection's **Test** asks `GET /_security/_authenticate`, which any valid key may call.
+
+The node no longer reads `ROCKETRIDE_ELASTICSEARCH_APIKEY`: put that key on the Elasticsearch connection.
+
+A pipeline saved before every deployment moved to the connection still holds `profile`, and a self-managed one `self-managed.host` and `self-managed.port`, in the node's config; it is refused as holding unknown settings. Remove them, and put the cluster's URL on the node's Elasticsearch connection. The node's tile shows the index.
+
+## Notes
+
+### Index-mode output behavior
+
+In index mode, the node writes text from the `text` lane and searches it with BM25-style queries. Text search scans all matching results in batches of 500 using a one-minute scroll window, instead of returning only an initial page. Each result can be emitted as an answer, text, and document; with highlighting enabled, the highlighted fragments are emitted in place of the full content.
+
+The `questions` → `questions` lane belongs only to the Elasticsearch service. Do not wire downstream behavior that depends on that enrichment lane when the configured service is OpenSearch, even though both services can emit text, documents, and answers.
+
+In both backends, a highlighted text result replaces the otherwise emitted full content with each returned fragment. This is useful for prompt-sized evidence windows, but it also means a downstream consumer needing the whole source should leave snippets off or retrieve the source through a different flow.
+
+### Vector ingestion and lifecycle
+
+For OpenSearch vector ingest, an application document ID is built from `objectId` and `chunkId`, so writing the same pair updates that record. The vector mapping uses a k-NN field with an HNSW/FAISS cosine setup. Elasticsearch uses its document-store implementation, which batches writes at 500 actions or its payload limit, supports soft deletion through `meta.isDeleted`, and permanently removes matching object IDs with a delete-by-query operation.
+
+The OpenSearch vector path does not silently coerce a bad question vector into a compatible query. It skips missing, non-numeric, or wrong-dimensional vectors, then applies the score threshold to the ten returned k-NN hits. That behavior protects the index from invalid input but can look like an empty retrieval result; confirm the embedding before reducing the score.
+
+Elasticsearch can reconstruct a stored object by fetching chunk ranges in chunk-ID order. That render path is Elasticsearch-only; the OpenSearch service does not implement the equivalent object rendering path in this node.
+
+### Mode-switching checklist
+
+Before switching a pipeline, confirm the selected backend, mode, index name, and—when using OpenSearch vectors—embedding dimension. Then send data on the correct input lane: `text` for index mode or embedded `documents` for vector mode. This avoids the two silent skips in the implementation: document-lane input in index mode and invalid OpenSearch vector input in vector mode.
+
+For a destructive migration, use a new OpenSearch collection name and ingest the new vectors before retiring the old one. Reusing a collection while changing its dimension gives the node a reason to delete and recreate its vector index, which removes the existing indexed data.
+
+## Upstream docs
+
+- [Elasticsearch documentation](https://www.elastic.co/guide/index.html)
+- [OpenSearch documentation](https://docs.opensearch.org/)
+
+<!-- ROCKETRIDE:GENERATED:PARAMS START -->
+<!-- Generated by nodes:docs-generate. Do not edit by hand. -->
+
+## Schema
+
+### Elasticsearch (`services.elasticsearch.json`)
+
+| Field | Type | Description | Default |
+|---|---|---|---|
+| `score` | `number` | **Retrieval Score**<br/>Minumum retrieval score | `0.7` |
+| `index` | `string` | **Index Name / Collection Name**<br/>Enter the name of the Elasticsearch index (must be lowercase) | `"rocketride"` |
+| `mode` | `string` | **Store Mode**<br/>Vector store (semantic search over embeddings) or index (BM25 text search). Pick it before the first ingest: the index mapping differs between the two. | `"vstore"` |
+| `search` | `boolean` | **Customize Indexing Search Behavior**<br/>Customize the search behavior of the index with the options below. This option does not affect the ingestion and creation of the index. You can switch between behaviors when searching between pipeline runs. | `false` |
+| `matchOperator` | `string` | **Match Operator**<br/>Controls how multiple query terms are matched: 'or' (default) matches documents containing ANY of the query terms, 'and' matches documents containing ALL of the query terms, 'exact' requires the exact phrase to appear in order (phrase matching). | `"or"` |
+| `slop` | `integer` | **Slop**<br/>The number of words to allow between terms when exact phrase search is enabled. | `0` |
+| `highlight` | `boolean` | **Return contextual snippets**<br/>Use the unified highlighter to return snippets around matches. | `false` |
+| `fragment_size` | `integer` | **Snippet size (characters)**<br/>Maximum characters in the returned highlight snippet (context window) per hit. | `250` |
+
+### OpenSearch (`services.opensearch.json`)
+
+| Field | Type | Description | Default |
+|---|---|---|---|
+| `collection` | `string` | **Collection**<br/>The name of the collection to use for the OpenSearch index. Only lowercase letters, numbers, and underscores are allowed. | `"rocketride"` |
+| `mode` | `string (selector)` | **Store Mode**<br/>Index (BM25 text search) or vector store (semantic search over embeddings). Pick it before the first ingest: the index mapping differs between the two.<br/>One of: `index`, `vstore` | `"index"` |
+| `vstore.dim` | `integer` | **Embedding Dimension**<br/>Dimension of the embedding vectors stored in the index. | `768` |
+| `vstore.score` | `number` | **Retrieval Score**<br/>Minimum retrieval score for vector stores | `0.5` |
+| `search` | `boolean` | **Customize Indexing Search Behavior**<br/>Customize the search behavior of the index with the options below. This option does not affect the ingestion and creation of the index. You can switch between behaviors when searching between pipeline runs. | `false` |
+| `matchOperator` | `string` | **Match Operator**<br/>Controls how multiple query terms are matched: 'or' (default) matches documents containing ANY of the query terms, 'and' matches documents containing ALL of the query terms, 'exact' requires the exact phrase to appear in order (phrase matching). | `"or"` |
+| `slop` | `integer` | **Slop**<br/>The number of words to allow between terms when exact phrase search is enabled. | `0` |
+| `highlight` | `boolean` | **Return contextual snippets**<br/>Use the unified highlighter to return snippets around matches. | `false` |
+| `fragment_size` | `integer` | **Snippet size (characters)**<br/>Maximum characters in the returned highlight snippet (context window) per hit. | `250` |
+
+## Dependencies
+
+- `elasticsearch` `>=8.0.0,<9.0.0`
+- `opensearch-py` `==3.2.0`
+- `numpy`
+
+## Source
+
+[<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true" style="vertical-align:-0.15em;margin-right:0.35em"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> View source](https://github.com/rocketride-org/rocketride-server/tree/develop/nodes/src/nodes/store_elasticsearch)
+<!-- ROCKETRIDE:GENERATED:PARAMS END -->
