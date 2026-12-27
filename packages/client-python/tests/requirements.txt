@@ -41,7 +41,7 @@ cmarkgfm>=2024.1.14
 # never loads. Test-only and scoped to this step, like cmarkgfm above: it is not a
 # dependency of the package, and no engine carries this file: only the install this
 # step makes adds it to the set the constraints are compiled from.
-json5>=0.9.0
+json5>=0.17.3
 
 # A runtime dependency of the package (pyproject's dependencies) that the engine
 # interpreter does not otherwise carry: rocketride._app_pack imports it at
